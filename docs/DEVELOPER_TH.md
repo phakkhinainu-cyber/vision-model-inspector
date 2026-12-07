@@ -34,6 +34,7 @@
 | `gradcam/*` | Grad-CAM |
 | `sources/*` | กล้อง วิดีโอ ภาพ, credential |
 | `pipeline/inference_worker.py` | thread inference |
+| `speed/*` | วัดความเร็วยานพาหนะ: คาลิเบรตถนน, tracker, คำนวณ km/h, CLI `python -m vmi.speed` (ดู `SPEED_TH.md`) |
 | `ui/*` | หน้าจอ PySide6 |
 | `config.py` | ตำแหน่งไฟล์ผู้ใช้ (`%LOCALAPPDATA%\VisionModelInspector`), settings.json, log พร้อม redaction |
 | `selftest.py` | โหมดทดสอบอัตโนมัติสำหรับ build ที่ freeze แล้ว |

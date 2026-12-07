@@ -6,6 +6,7 @@
 * คู่มือผู้ใช้: `docs/คู่มือการใช้งาน_Vision_Model_Inspector.pdf`
 * คู่มือนักพัฒนา / เพิ่ม adapter: `docs/DEVELOPER_TH.md`, `docs/ADAPTERS_TH.md`
 * Compatibility matrix และรายงานการทดสอบ: `docs/COMPATIBILITY_TH.md`, `docs/TEST_REPORT_TH.md`
+* วัดความเร็วยานพาหนะจากวิดีโอ (command line): `docs/SPEED_TH.md`
 
 ## ดาวน์โหลด
 
@@ -22,6 +23,18 @@ pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
 pip install -r requirements/lock-windows-cpu.txt   # หรือ requirements/runtime.in
 python tools/fetch_fonts.py
 $env:PYTHONPATH="src"; python -m vmi
+```
+
+## วัดความเร็วยานพาหนะ (command line)
+
+ตรวจจับรถด้วย YOLO ติดตามรถแต่ละคัน และแปลงตำแหน่งเป็นเมตรด้วยการคาลิเบรตถนนแบบ 4 จุด
+ผลลัพธ์คือวิดีโอที่มีความเร็ว km/h, log รายเฟรม และสรุปรายคันเป็น CSV
+อ่านวิธีคาลิเบรตและข้อจำกัดด้านความแม่นยำได้ที่ `docs/SPEED_TH.md`
+
+```powershell
+$env:PYTHONPATH="src"
+python -m vmi.speed calibrate --source traffic.mp4 --width-m 7.0 --length-m 12.0 --out calib.json --preview check.jpg
+python -m vmi.speed run --model yolo11n.pt --source traffic.mp4 --calib calib.json --limit 90
 ```
 
 ## สร้างตัวติดตั้ง

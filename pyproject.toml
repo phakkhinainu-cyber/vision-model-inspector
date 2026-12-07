@@ -17,6 +17,9 @@ dependencies = [
 [project.gui-scripts]
 vision-model-inspector = "vmi.app:main"
 
+[project.scripts]
+vmi-speed = "vmi.speed.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
