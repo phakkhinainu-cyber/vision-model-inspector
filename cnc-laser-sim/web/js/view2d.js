@@ -545,15 +545,21 @@
         ctx.lineWidth = 1;
         ctx.stroke();
       }
-      // chuck jaws
-      const jz = box.min[0], R = box.max[1];
-      const jw = Math.max(8, R * 0.5) * this.scale, jh = Math.max(6, R * 0.45) * this.scale;
-      ctx.fillStyle = light ? 'rgba(71,85,105,0.85)' : 'rgba(71,85,105,0.9)';
+      // 3-jaw chuck: body behind the bar end, stepped jaws on the bar's surface (top and bottom)
+      const d = LatheGCode.chuckDims(box.max[1]);
+      const R = box.max[1], x0 = box.min[0] - 0.5;
+      const X = (z) => this.ox + z * this.scale, Y = (r) => this.oy - r * this.scale;
+      ctx.fillStyle = light ? 'rgba(100,116,139,0.55)' : 'rgba(71,85,105,0.75)';
+      ctx.fillRect(X(x0 - d.Lc), Y(d.Rc), d.Lc * this.scale, 2 * d.Rc * this.scale);
+      ctx.fillStyle = light ? 'rgba(148,163,184,0.95)' : 'rgba(184,190,198,0.95)';
+      ctx.strokeStyle = light ? '#334155' : '#1e293b';
       for (const sgn of [1, -1]) {
-        const x = this.ox + jz * this.scale - jw * 0.15, y = this.oy - sgn * R * this.scale;
-        ctx.fillRect(x - jw * 0.85, sgn > 0 ? y - jh : y, jw, jh);
+        ctx.beginPath();
+        const pts = [[x0, R], [x0 + d.grip + 0.5, R], [x0 + d.grip + 0.5, R + d.h1], [x0 + d.grip * 0.55 + 0.5, R + d.h1],
+          [x0 + d.grip * 0.55 + 0.5, R + d.h1 + d.h2], [x0, R + d.h1 + d.h2]];
+        pts.forEach((p, k) => { const px = X(p[0]), py = Y(sgn * p[1]); k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+        ctx.closePath(); ctx.fill(); ctx.stroke();
       }
-      ctx.fillRect(this.ox + jz * this.scale - jw - 6, this.oy - (R * this.scale + jh * 1.2), 6, 2 * (R * this.scale + jh * 1.2));
       void th;
     }
 

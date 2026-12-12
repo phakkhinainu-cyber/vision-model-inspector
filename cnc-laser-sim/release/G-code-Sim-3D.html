@@ -2033,7 +2033,19 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     return L.join('\n');
   }
 
-  global.LatheGCode = { parse, parseToolTable, defaultOptions, makeSim, shaftProgram,
+  // 3-jaw chuck proportions for a bar of radius R (mm), shared by the 2D and 3D views.
+  // Jaws are stepped hard jaws whose gripping step sits on the bar's surface.
+  function chuckDims(R) {
+    const Rc = Math.max(R * 2.4, R + 30);          // chuck body radius
+    const Lc = Math.max(30, Rc * 0.7);             // body length
+    const grip = Math.min(15, Math.max(8, R * 0.5)); // how far the jaws reach along the bar
+    const w = Math.max(8, Math.min(R * 0.55, 24)); // jaw width
+    const h1 = Math.max(6, (Rc - R) * 0.33);       // gripping step height
+    const h2 = Math.max(6, (Rc - R) * 0.42);       // outer step height
+    return { Rc, Lc, grip, w, h1, h2 };
+  }
+
+  global.LatheGCode = { parse, chuckDims, parseToolTable, defaultOptions, makeSim, shaftProgram,
     examples: [
       { name: 'เพลาขั้นบันได (G71 + G70)', make: exampleShaft },
       { name: 'ร่อง + เกลียว M20 (G90/G75/G76)', make: exampleThread },
@@ -2918,15 +2930,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         ctx.lineWidth = 1;
         ctx.stroke();
       }
-      // chuck jaws
-      const jz = box.min[0], R = box.max[1];
-      const jw = Math.max(8, R * 0.5) * this.scale, jh = Math.max(6, R * 0.45) * this.scale;
-      ctx.fillStyle = light ? 'rgba(71,85,105,0.85)' : 'rgba(71,85,105,0.9)';
+      // 3-jaw chuck: body behind the bar end, stepped jaws on the bar's surface (top and bottom)
+      const d = LatheGCode.chuckDims(box.max[1]);
+      const R = box.max[1], x0 = box.min[0] - 0.5;
+      const X = (z) => this.ox + z * this.scale, Y = (r) => this.oy - r * this.scale;
+      ctx.fillStyle = light ? 'rgba(100,116,139,0.55)' : 'rgba(71,85,105,0.75)';
+      ctx.fillRect(X(x0 - d.Lc), Y(d.Rc), d.Lc * this.scale, 2 * d.Rc * this.scale);
+      ctx.fillStyle = light ? 'rgba(148,163,184,0.95)' : 'rgba(184,190,198,0.95)';
+      ctx.strokeStyle = light ? '#334155' : '#1e293b';
       for (const sgn of [1, -1]) {
-        const x = this.ox + jz * this.scale - jw * 0.15, y = this.oy - sgn * R * this.scale;
-        ctx.fillRect(x - jw * 0.85, sgn > 0 ? y - jh : y, jw, jh);
+        ctx.beginPath();
+        const pts = [[x0, R], [x0 + d.grip + 0.5, R], [x0 + d.grip + 0.5, R + d.h1], [x0 + d.grip * 0.55 + 0.5, R + d.h1],
+          [x0 + d.grip * 0.55 + 0.5, R + d.h1 + d.h2], [x0, R + d.h1 + d.h2]];
+        pts.forEach((p, k) => { const px = X(p[0]), py = Y(sgn * p[1]); k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+        ctx.closePath(); ctx.fill(); ctx.stroke();
       }
-      ctx.fillRect(this.ox + jz * this.scale - jw - 6, this.oy - (R * this.scale + jh * 1.2), 6, 2 * (R * this.scale + jh * 1.2));
       void th;
     }
 
@@ -3283,7 +3301,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (!this.ok) return;
       this.clearGroup(this.stockGroup);
       this.hmMesh = null;
-      this.latheGroup = null; this.chuck = null; this.laserAll = null; this.laserSepGroups = null; this.laserSepKey = null; this.anim = null; this.animating = false;
+      this.latheGroup = null; this.chuck = null; this.jawSlides = null; this.jawAnim = null; this.laserAll = null; this.laserSepGroups = null; this.laserSepKey = null; this.anim = null; this.animating = false;
       this.cncSepKey = null; this.cncPiece = null; this.cncSlug = null;
       const s = this.app.settings;
       const box = this.app.getStockBox();
@@ -3565,7 +3583,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       const box = this.app.getStockBox();
       let min = box.min.slice(), max = box.max.slice();
       if (this.app.settings.mode === 'lathe') {
-        min[0] -= (box.max[1] - box.min[1]) * 0.6; // chuck
+        min[0] -= LatheGCode.chuckDims(box.max[1]).Lc * 0.6; // chuck
       } else if (this.result && this.result.moves.length) {
         const b = this.result.stats.bounds;
         for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], b.min[k]); max[k] = Math.max(max[k], b.max[k]); }
@@ -3827,13 +3845,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
 
     stepAnimation(now) {
+      const ja = this.jawAnim;
+      if (ja && this.jawSlides) {
+        const t = Math.min(1, (now - ja.start) / ja.dur);
+        const e = 1 - Math.pow(1 - t, 3);
+        for (const sl of this.jawSlides) sl.position.z = ja.open * (1 - e);
+        if (t >= 1) { this.jawAnim = null; if (!this.anim) this.animating = false; }
+        else { this.needsDraw = true; if (this.app.requestRedraw) requestAnimationFrame(() => { this.needsDraw = true; this.app.requestRedraw(); }); }
+      }
       const a = this.anim;
       if (!a) return;
       const t = Math.min(1, (now - a.start) / a.dur);
       const e = 1 - Math.pow(1 - t, 3);
       a.piece.position.z = a.up * e;
       a.slug.position.z = a.down * Math.min(1, t * t * 1.4);
-      if (t >= 1) { this.anim = null; this.animating = false; }
+      if (t >= 1) { this.anim = null; this.animating = !!this.jawAnim; }
       else { this.needsDraw = true; if (this.app.requestRedraw) requestAnimationFrame(() => { this.needsDraw = true; this.app.requestRedraw(); }); }
     }
 
@@ -3841,22 +3867,58 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       const box = this.app.getStockBox();
       const R = box.max[1];
       const zMin = box.min[0];
-      // chuck with three jaws (spins while the spindle runs)
+      // 3-jaw chuck (spins while the spindle runs). Stepped hard jaws close onto the bar.
+      // Parts that share a material are merged into one mesh (few draw calls).
+      const d = LatheGCode.chuckDims(R);
       const chuck = new T.Group();
-      const Rc = Math.max(R * 1.8, R + 20), Lc = Math.max(20, R * 0.9);
-      const body = new T.Mesh(new T.CylinderGeometry(Rc, Rc, Lc, 48), new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.35 }));
-      body.rotation.z = -Math.PI / 2; body.position.x = zMin - Lc / 2 - 0.5; // small gap: avoid z-fighting with the stock end face
-      chuck.add(body);
-      const grip = Math.min(12, Math.max(6, R * 0.5));
-      const jawH = Math.max(6, (Rc - R) * 0.7);
+      const steel = new T.MeshStandardMaterial({ color: 0x8a919b, metalness: 0.6, roughness: 0.45 });
+      const dark = new T.MeshStandardMaterial({ color: 0x2b313a, metalness: 0.4, roughness: 0.6 });
+      const jawMat = new T.MeshStandardMaterial({ color: 0xb8bec6, metalness: 0.7, roughness: 0.35 });
+      const x0 = zMin - 0.5; // chuck face (small gap to the bar's end face)
+      const M = () => new T.Matrix4();
+      const X90 = M().makeRotationZ(-Math.PI / 2); // cylinder axis Y -> X
+      const at = (x, y, z) => M().makeTranslation(x, y, z);
+      const merge = (parts, mat) => {
+        let n = 0;
+        const gs = parts.map(([g, m]) => { const q = (g.index ? g.toNonIndexed() : g.clone()); q.applyMatrix4(m); n += q.attributes.position.count; return q; });
+        const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+        let o = 0;
+        for (const q of gs) { pos.set(q.attributes.position.array, o * 3); nor.set(q.attributes.normal.array, o * 3); o += q.attributes.position.count; q.dispose(); }
+        const g = new T.BufferGeometry();
+        g.setAttribute('position', new T.BufferAttribute(pos, 3));
+        g.setAttribute('normal', new T.BufferAttribute(nor, 3));
+        return new T.Mesh(g, mat);
+      };
+      const steelParts = [
+        [new T.CylinderGeometry(d.Rc, d.Rc, d.Lc, 56), at(x0 - d.Lc / 2, 0, 0).multiply(X90)],
+        [new T.CylinderGeometry(d.Rc * 0.96, d.Rc, 2, 56), at(x0 - 1, 0, 0).multiply(X90)] // chamfered front edge
+      ];
+      const darkParts = [[new T.CylinderGeometry(d.Rc * 0.78, d.Rc * 0.78, d.Lc * 0.35, 40), at(x0 - d.Lc - d.Lc * 0.175, 0, 0).multiply(X90)]];
+      const slotLen = d.Rc * 0.95 - R * 0.6;
       for (let k = 0; k < 3; k++) {
-        const jaw = new T.Mesh(new T.BoxGeometry(grip, jawH, Math.max(5, R * 0.45)), new T.MeshStandardMaterial({ color: 0x64748b, metalness: 0.75, roughness: 0.3 }));
         const a = k * Math.PI * 2 / 3;
-        jaw.position.set(zMin + grip / 2, -Math.sin(a) * (R + jawH / 2), Math.cos(a) * (R + jawH / 2));
-        jaw.rotation.x = a;
-        chuck.add(jaw);
+        darkParts.push([new T.BoxGeometry(0.6, d.w * 1.15, slotLen), M().makeRotationX(a).multiply(at(x0 + 0.25, 0, R * 0.6 + slotLen / 2))]); // jaw slot
+        darkParts.push([new T.BoxGeometry(0.6, 6, 6), M().makeRotationX(a + Math.PI / 3).multiply(at(x0 + 0.25, 0, d.Rc * 0.78))]); // key socket
       }
-      chuck.traverse((o) => { if (o.isMesh) o.userData.capColor = 0x1e293b; });
+      chuck.add(merge(steelParts, steel), merge(darkParts, dark));
+      this.jawSlides = [];
+      const l2 = d.grip * 0.55 + 0.5;
+      for (let k = 0; k < 3; k++) {
+        // jaw: gripping step on the bar, wider outer step, two cap screws; it slides radially
+        const slide = new T.Group();
+        slide.add(merge([
+          [new T.BoxGeometry(d.grip + 0.5, d.w, d.h1), at(x0 + (d.grip + 0.5) / 2, 0, R + d.h1 / 2)],
+          [new T.BoxGeometry(l2, d.w, d.h2), at(x0 + l2 / 2, 0, R + d.h1 + d.h2 / 2)]
+        ], jawMat));
+        slide.add(merge([0.3, 0.72].map((f) => [new T.CylinderGeometry(d.w * 0.17, d.w * 0.17, 1.2, 14), at(x0 + l2 + 0.6, 0, R + d.h1 + d.h2 * f).multiply(X90)]), dark));
+        const jawG = new T.Group(); jawG.rotation.x = k * Math.PI * 2 / 3; jawG.add(slide);
+        this.jawSlides.push(slide);
+        chuck.add(jawG);
+      }
+      // jaws open, then close onto the bar when a job is loaded
+      this.jawAnim = { start: performance.now(), dur: 700, open: Math.max(4, R * 0.25) };
+      this.animating = true;
+      chuck.traverse((o) => { if (o.isMesh) o.userData.capColor = 0x3b4250; });
       this.chuck = chuck;
       this.stockGroup.add(chuck);
       this.latheGroup = new T.Group();

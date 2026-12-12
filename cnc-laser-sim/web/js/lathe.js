@@ -865,7 +865,19 @@
     return L.join('\n');
   }
 
-  global.LatheGCode = { parse, parseToolTable, defaultOptions, makeSim, shaftProgram,
+  // 3-jaw chuck proportions for a bar of radius R (mm), shared by the 2D and 3D views.
+  // Jaws are stepped hard jaws whose gripping step sits on the bar's surface.
+  function chuckDims(R) {
+    const Rc = Math.max(R * 2.4, R + 30);          // chuck body radius
+    const Lc = Math.max(30, Rc * 0.7);             // body length
+    const grip = Math.min(15, Math.max(8, R * 0.5)); // how far the jaws reach along the bar
+    const w = Math.max(8, Math.min(R * 0.55, 24)); // jaw width
+    const h1 = Math.max(6, (Rc - R) * 0.33);       // gripping step height
+    const h2 = Math.max(6, (Rc - R) * 0.42);       // outer step height
+    return { Rc, Lc, grip, w, h1, h2 };
+  }
+
+  global.LatheGCode = { parse, chuckDims, parseToolTable, defaultOptions, makeSim, shaftProgram,
     examples: [
       { name: 'เพลาขั้นบันได (G71 + G70)', make: exampleShaft },
       { name: 'ร่อง + เกลียว M20 (G90/G75/G76)', make: exampleThread },
