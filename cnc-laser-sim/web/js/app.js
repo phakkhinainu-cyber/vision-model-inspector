@@ -13,7 +13,7 @@
     material: 'wood', showStock: true,
     toolDia: 6, toolType: 'flat', vAngle: 90, simRes: 360,
     laserMaxS: 1000, kerf: 0.15, laserWatt: 10, sheetT: 3,
-    view: '3d', rapids: true, width: false, simulate: true, burnPreview: true, path3d: true,
+    view: '3d', rapids: true, width: false, simulate: true, chipFx: true, burnPreview: true, path3d: true,
     speed: 10, follow: true,
     latheDialect: 'fanuc', latheDiam: true, latheMaxRpm: 3000, latheHomeX: 150, latheHomeZ: 100,
     latheNose: 0.4, latheEdge: 1.5, latheDrill: 20, latheD: 50, latheL: 80, latheFace: 0.5, latheBore: 0,
@@ -386,6 +386,7 @@
   bindOpt('#optRapids', 'rapids', () => { view2d.showRapids = view3d.showRapids = app.settings.rapids; view2d.invalidate(); if (app.result) view3d.setResult(app.result); });
   bindOpt('#optWidth', 'width', () => { view2d.showToolWidth = app.settings.width; view2d.invalidate(); });
   bindOpt('#optSim', 'simulate', () => { rebuildSim(); if (app.result) view3d.setResult(app.result); view2d.invalidate(); renderStats(); });
+  bindOpt('#optChips', 'chipFx', () => { if (!app.settings.chipFx) view3d.clearChips(); });
   const optSep = $('#optSep');
   optSep.value = app.settings.laserSep || 'lift';
   optSep.addEventListener('change', () => { app.settings.laserSep = optSep.value; persistSettings(); frame(true); });

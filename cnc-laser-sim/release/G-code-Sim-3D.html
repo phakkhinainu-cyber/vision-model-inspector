@@ -374,6 +374,7 @@ svg.ic { width: 1.25em; height: 1.25em; vertical-align: -0.27em; fill: none; str
         <label title="แสดงเส้นเดินเปล่า G0 / เส้นที่เลเซอร์ปิด"><input type="checkbox" id="optRapids" checked> เดินเปล่า</label>
         <label title="วาดเส้นตามขนาดดอก/รอยตัดเลเซอร์ในมุม 2D"><input type="checkbox" id="optWidth"> ความกว้างรอยตัด</label>
         <label class="sim-opt" title="จำลองการตัดเนื้อวัสดุ"><input type="checkbox" id="optSim" checked> จำลองเนื้อวัสดุ</label>
+        <label class="sim-opt" title="แสดงเศษที่คายออกจากมีด และประกายไฟเลเซอร์ ระหว่างเล่นจำลอง"><input type="checkbox" id="optChips" checked> เศษ/ประกายไฟ</label>
         <label class="notlathe" title="เมื่อตัดเสร็จ ชิ้นที่ตัดขาด (เลเซอร์หรือดอกเอ็นมิลกัดทะลุรอบรูป) จะหลุดออกจากแผ่น">ชิ้นที่ตัดขาด <select id="optSep"><option value="lift">หลุดออกจากแผ่น</option><option value="only">เฉพาะชิ้นงาน</option><option value="inplace">อยู่ในแผ่น</option></select></label>
       </div>
       <button class="tgl" id="btnColor" title="เปลี่ยนวัสดุและสีของชิ้นงาน"><svg class="ic" aria-hidden="true"><use href="#i-color" xlink:href="#i-color"/></svg> สี/วัสดุ</button>
@@ -7227,7 +7228,7 @@ void main() {
       if (!this.ok) return;
       this.clearGroup(this.stockGroup);
       this.hmMesh = null;
-      this.latheGroup = null; this.chuck = null; this.jawSlides = null; this.jawAnim = null; this.laserAll = null; this.laserSepGroups = null; this.laserSepKey = null; this.anim = null; this.animating = false;
+      this.clearChips(); this.latheGroup = null; this.chuck = null; this.jawSlides = null; this.jawAnim = null; this.laserAll = null; this.laserSepGroups = null; this.laserSepKey = null; this.anim = null; this.animating = false;
       this.cncSepKey = null; this.cncPiece = null; this.cncSlug = null;
       const s = this.app.settings;
       const box = this.app.getStockBox();
@@ -7586,6 +7587,7 @@ void main() {
             this.beam.material.opacity = 0.35 + 0.6 * m.power;
           }
         }
+        this.emitChips(pos, m);
       } else {
         this.done.geometry.setDrawRange(0, 0);
         this.curLine.visible = false;
@@ -7770,7 +7772,198 @@ void main() {
       });
     }
 
+    /* ---- chips and sparks ----
+     * Chips (small curled ribbons, one instanced mesh) leave the cutting edge while material is
+     * actually being removed, fly off, fall and settle on the floor or the stock for a while.
+     * The laser throws short-lived sparks (points) instead. Fixed-size pools, no allocation per
+     * frame; nothing is drawn or updated when the effect is off or idle. */
+    makeFx() {
+      const N = 240, SN = 260;
+      const geo = new T.TorusGeometry(1, 0.28, 4, 9, Math.PI * 1.6); // curled milling chip, unit size
+      // turning chip: a short helical spiral, unit size
+      const helix = new T.Curve();
+      helix.getPoint = (t, target) => (target || new T.Vector3()).set(Math.cos(t * Math.PI * 3.4), Math.sin(t * Math.PI * 3.4), (t - 0.5) * 2.2);
+      const geoTurn = new T.TubeGeometry(helix, 18, 0.3, 3, false);
+      const mat = new T.MeshStandardMaterial({ color: 0xffffff, metalness: 0.6, roughness: 0.4, side: T.DoubleSide });
+      const mesh = new T.InstancedMesh(geo, mat, N);
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      mesh.setColorAt(0, new T.Color(1, 1, 1));
+      mesh.count = 0; mesh.frustumCulled = false;
+      const sg = new T.BufferGeometry();
+      sg.setAttribute('position', new T.BufferAttribute(new Float32Array(SN * 3), 3).setUsage(T.DynamicDrawUsage));
+      sg.setAttribute('color', new T.BufferAttribute(new Float32Array(SN * 3), 3).setUsage(T.DynamicDrawUsage));
+      sg.setDrawRange(0, 0);
+      const sparks = new T.Points(sg, new T.PointsMaterial({ size: 1.2, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+      sparks.frustumCulled = false;
+      this.scene.add(mesh, sparks);
+      this.fx = {
+        mesh, sparks, N, SN, n: 0, sn: 0, geoMill: geo, geoTurn,
+        p: new Float32Array(N * 3), v: new Float32Array(N * 3), r: new Float32Array(N * 3), w: new Float32Array(N * 3),
+        size: new Float32Array(N), life: new Float32Array(N), rest: new Uint8Array(N), floor: new Float32Array(N), dirty: new Uint8Array(N),
+        col: new Float32Array(N * 3),
+        sv: new Float32Array(SN * 3), slife: new Float32Array(SN), smax: new Float32Array(SN),
+        acc: 0, sacc: 0, lastT: 0, lastStep: 0, lastVer: -1,
+        m4: new T.Matrix4(), q: new T.Quaternion(), e: new T.Euler(), v3: new T.Vector3(), s3: new T.Vector3(), c: new T.Color()
+      };
+    }
+    clearChips() {
+      const f = this.fx;
+      if (!f) return;
+      f.n = 0; f.sn = 0; f.mesh.count = 0; f.sparks.geometry.setDrawRange(0, 0);
+      this.needsDraw = true;
+    }
+    emitChips(pos, m) {
+      const app = this.app, s = app.settings;
+      if (s.chipFx === false || !app.playing || this.partOnly || !m || m.rapid || m.spindle === 5) { if (this.fx) this.fx.lastT = 0; return; }
+      if (!this.fx) this.makeFx();
+      const f = this.fx, now = performance.now();
+      const dt = f.lastT ? Math.min(0.1, (now - f.lastT) / 1000) : 0;
+      f.lastT = now;
+      if (!dt) return;
+      const mode = s.mode, mat = app.getMaterial(), rnd = Math.random;
+      const box = app.getStockBox();
+      if (mode === 'laser') {
+        if (!m.laser || !(m.power > 0) || pos.f >= 1) return;
+        const metal = mat.metal > 0.5;
+        f.sacc += dt * (metal ? 220 : 80) * Math.min(1, 0.3 + m.power);
+        const pa = f.sparks.geometry.attributes.position.array;
+        while (f.sacc >= 1) {
+          f.sacc -= 1;
+          if (f.sn >= f.SN) { f.sacc = 0; break; }
+          const i = f.sn++, a = rnd() * Math.PI * 2, down = rnd() < 0.7;
+          const sp = down ? 40 + rnd() * 120 : 30 + rnd() * 80;
+          pa[i * 3] = pos.x; pa[i * 3 + 1] = pos.y; pa[i * 3 + 2] = down ? box.min[2] : box.max[2];
+          f.sv[i * 3] = Math.cos(a) * sp * 0.6; f.sv[i * 3 + 1] = Math.sin(a) * sp * 0.6; f.sv[i * 3 + 2] = down ? -sp : sp * 0.7;
+          f.smax[i] = f.slife[i] = 0.15 + rnd() * 0.3;
+        }
+        return;
+      }
+      // only while the cut really removes material (the simulation changed since the last frame)
+      const sim = mode === 'lathe' ? app.latheSim : app.heightmap;
+      if (!sim) return;
+      const cutting = sim.version !== f.lastVer;
+      f.lastVer = sim.version;
+      if (!cutting) return;
+      const want = mode === 'lathe' ? f.geoTurn : f.geoMill;
+      if (f.mesh.geometry !== want) { f.mesh.geometry = want; f.n = 0; }
+      const lathe = mode === 'lathe', steel = /steel|stainless/.test(mat.key) && !mat.custom;
+      const base = mat.cutRgb || mat.rgb;
+      let size = lathe ? Math.max(1, Math.min(5, (box.max[1] - box.min[1]) * 0.045)) : Math.max(0.25, Math.min(1.6, (s.toolDia || 3) * 0.14));
+      if (mat.metal < 0.3) size *= 0.8; // wood and plastic: smaller flakes
+      f.acc += dt * (lathe ? 70 : 120);
+      const floorZ = lathe ? -LatheGCode.chuckDims(box.max[1]).Rc - 4 : Math.min(box.min[2], 0) - 0.01;
+      while (f.acc >= 1) {
+        f.acc -= 1;
+        let i;
+        if (f.n < f.N) i = f.n++;
+        else { // pool full: reuse the chip closest to fading out
+          i = 0; let best = 1e9;
+          for (let k = 0; k < f.n; k += 5) if (f.life[k] < best) { best = f.life[k]; i = k; }
+        }
+        const o = i * 3;
+        if (lathe) {
+          // off the rake face: up and out, towards the viewer side, a little along the axis
+          const S = 60 + rnd() * 90;
+          f.p[o] = pos.x + (rnd() - 0.5) * 0.5; f.p[o + 1] = -0.2; f.p[o + 2] = pos.y + 0.3;
+          f.v[o] = (rnd() - 0.2) * S * 0.6; f.v[o + 1] = -(0.3 + rnd() * 0.7) * S; f.v[o + 2] = (0.5 + rnd() * 0.8) * S;
+        } else {
+          // flung tangentially off the spinning cutter
+          const r = (s.toolDia || 3) / 2, a = rnd() * Math.PI * 2, dir = m.spindle === 4 ? -1 : 1, S = 80 + rnd() * 120;
+          f.p[o] = pos.x + Math.cos(a) * r; f.p[o + 1] = pos.y + Math.sin(a) * r; f.p[o + 2] = Math.max(pos.z, box.min[2]) + 0.3;
+          f.v[o] = (-Math.sin(a) * dir + Math.cos(a) * 0.5) * S; f.v[o + 1] = (Math.cos(a) * dir + Math.sin(a) * 0.5) * S; f.v[o + 2] = (0.4 + rnd() * 0.8) * S;
+        }
+        f.r[o] = rnd() * 6.3; f.r[o + 1] = rnd() * 6.3; f.r[o + 2] = rnd() * 6.3;
+        f.w[o] = (rnd() - 0.5) * 30; f.w[o + 1] = (rnd() - 0.5) * 30; f.w[o + 2] = (rnd() - 0.5) * 30;
+        f.size[i] = size * (0.6 + rnd() * 0.8);
+        f.life[i] = 7 + rnd() * 3; f.rest[i] = 0; f.floor[i] = floorZ; f.dirty[i] = 2;
+        // steel chips come off blued / straw coloured from the heat
+        let c = base;
+        if (steel && lathe) { const t = rnd(); c = t < 0.4 ? [0.22, 0.3, 0.62] : t < 0.75 ? [0.8, 0.6, 0.26] : base; }
+        f.col[o] = c[0]; f.col[o + 1] = c[1]; f.col[o + 2] = c[2];
+      }
+    }
+    stepChips(now) {
+      const f = this.fx;
+      if (!f || (!f.n && !f.sn)) { if (f) f.lastStep = 0; return; }
+      const dt = f.lastStep ? Math.min(0.05, (now - f.lastStep) / 1000) : 0.016;
+      f.lastStep = now;
+      const G = 2600, box = this.app.getStockBox(), cnc = this.app.settings.mode === 'cnc', top = box.max[2];
+      let k = 0;
+      while (k < f.n) {
+        const o = k * 3;
+        f.life[k] -= dt;
+        if (f.life[k] <= 0) { // swap-remove
+          const last = --f.n, lo = last * 3;
+          if (k !== last) {
+            for (const a of [f.p, f.v, f.r, f.w, f.col]) { a[o] = a[lo]; a[o + 1] = a[lo + 1]; a[o + 2] = a[lo + 2]; }
+            f.size[k] = f.size[last]; f.life[k] = f.life[last]; f.rest[k] = f.rest[last]; f.floor[k] = f.floor[last];
+          }
+          f.dirty[k] = 2;
+          continue;
+        }
+        if (!f.rest[k]) {
+          f.v[o + 2] -= G * dt;
+          const drag = Math.max(0, 1 - 0.8 * dt);
+          f.v[o] *= drag; f.v[o + 1] *= drag;
+          f.p[o] += f.v[o] * dt; f.p[o + 1] += f.v[o + 1] * dt; f.p[o + 2] += f.v[o + 2] * dt;
+          f.r[o] += f.w[o] * dt; f.r[o + 1] += f.w[o + 1] * dt; f.r[o + 2] += f.w[o + 2] * dt;
+          // CNC chips that come down over the stock settle on its top, the rest on the floor
+          let fl = f.floor[k];
+          if (cnc && f.p[o] > box.min[0] && f.p[o] < box.max[0] && f.p[o + 1] > box.min[1] && f.p[o + 1] < box.max[1]) fl = top;
+          if (f.v[o + 2] < 0 && f.p[o + 2] <= fl + f.size[k] * 0.3) { f.p[o + 2] = fl + f.size[k] * 0.3; f.rest[k] = 1; f.dirty[k] = f.dirty[k] || 1; f.r[o] = Math.PI / 2 + (Math.random() - 0.5) * 0.6; }
+        }
+        k++;
+      }
+      // only chips that move, fade or changed slot are rewritten (resting chips cost nothing)
+      const mesh = f.mesh;
+      let wroteM = false, wroteC = false;
+      for (let i = 0; i < f.n; i++) {
+        if (f.rest[i] && !f.dirty[i] && f.life[i] > 0.6) continue;
+        const o = i * 3, sz = f.size[i] * Math.min(1, f.life[i] / 0.6);
+        wroteM = true;
+        f.e.set(f.r[o], f.r[o + 1], f.r[o + 2]);
+        f.q.setFromEuler(f.e);
+        f.v3.set(f.p[o], f.p[o + 1], f.p[o + 2]);
+        f.s3.set(sz, sz, f.mesh.geometry === f.geoTurn ? sz : sz * 1.8);
+        f.m4.compose(f.v3, f.q, f.s3);
+        mesh.setMatrixAt(i, f.m4);
+        if (f.dirty[i] === 2) { f.c.setRGB(f.col[o], f.col[o + 1], f.col[o + 2]); mesh.setColorAt(i, f.c); wroteC = true; }
+        f.dirty[i] = 0;
+      }
+      mesh.count = f.n;
+      if (wroteM) mesh.instanceMatrix.needsUpdate = true;
+      if (wroteC && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      const ga = f.sparks.geometry.attributes, pa = ga.position.array, ca = ga.color.array;
+      k = 0;
+      while (k < f.sn) {
+        const o = k * 3;
+        f.slife[k] -= dt;
+        if (f.slife[k] <= 0) {
+          const last = --f.sn, lo = last * 3;
+          if (k !== last) {
+            for (const a of [pa, f.sv]) { a[o] = a[lo]; a[o + 1] = a[lo + 1]; a[o + 2] = a[lo + 2]; }
+            f.slife[k] = f.slife[last]; f.smax[k] = f.smax[last];
+          }
+          continue;
+        }
+        f.sv[o + 2] -= G * 0.5 * dt;
+        pa[o] += f.sv[o] * dt; pa[o + 1] += f.sv[o + 1] * dt; pa[o + 2] += f.sv[o + 2] * dt;
+        const t = f.slife[k] / f.smax[k], fade = Math.min(1, t * 2); // white-yellow -> orange -> dark red
+        ca[o] = fade; ca[o + 1] = (0.35 + 0.6 * t) * fade; ca[o + 2] = (0.1 + 0.5 * t * t) * fade;
+        k++;
+      }
+      f.sparks.geometry.setDrawRange(0, f.sn);
+      ga.position.needsUpdate = true; ga.color.needsUpdate = true;
+      let moving = f.sn > 0;
+      for (let i = 0; i < f.n && !moving; i++) if (!f.rest[i] || f.life[i] <= 0.6) moving = true;
+      if (wroteM || moving) {
+        this.needsDraw = true;
+        if (this.app.requestRedraw) requestAnimationFrame(() => { this.needsDraw = true; this.app.requestRedraw(); });
+      }
+    }
+
     stepAnimation(now) {
+      this.stepChips(now);
       const ja = this.jawAnim;
       if (ja && this.jawSlides) {
         const el = now - ja.start, ease = (u) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
@@ -8281,7 +8474,7 @@ void main() {
     render() {
       if (!this.ok || !this.needsDraw) return;
       const now = performance.now();
-      const busy = now < (this.activeUntil || 0) || this.app.playing || this.autoRotate || this.app.needCarve || this.animating;
+      const busy = now < (this.activeUntil || 0) || this.app.playing || this.autoRotate || this.app.needCarve || this.animating || !!(this.fx && this.fx.sn);
       if (busy && this.quality !== 'high') {
         // adapt the moving resolution to how fast this device draws
         const dt = now - (this.lastRender || now);
@@ -9010,7 +9203,7 @@ void main() {
     material: 'wood', showStock: true,
     toolDia: 6, toolType: 'flat', vAngle: 90, simRes: 360,
     laserMaxS: 1000, kerf: 0.15, laserWatt: 10, sheetT: 3,
-    view: '3d', rapids: true, width: false, simulate: true, burnPreview: true, path3d: true,
+    view: '3d', rapids: true, width: false, simulate: true, chipFx: true, burnPreview: true, path3d: true,
     speed: 10, follow: true,
     latheDialect: 'fanuc', latheDiam: true, latheMaxRpm: 3000, latheHomeX: 150, latheHomeZ: 100,
     latheNose: 0.4, latheEdge: 1.5, latheDrill: 20, latheD: 50, latheL: 80, latheFace: 0.5, latheBore: 0,
@@ -9383,6 +9576,7 @@ void main() {
   bindOpt('#optRapids', 'rapids', () => { view2d.showRapids = view3d.showRapids = app.settings.rapids; view2d.invalidate(); if (app.result) view3d.setResult(app.result); });
   bindOpt('#optWidth', 'width', () => { view2d.showToolWidth = app.settings.width; view2d.invalidate(); });
   bindOpt('#optSim', 'simulate', () => { rebuildSim(); if (app.result) view3d.setResult(app.result); view2d.invalidate(); renderStats(); });
+  bindOpt('#optChips', 'chipFx', () => { if (!app.settings.chipFx) view3d.clearChips(); });
   const optSep = $('#optSep');
   optSep.value = app.settings.laserSep || 'lift';
   optSep.addEventListener('change', () => { app.settings.laserSep = optSep.value; persistSettings(); frame(true); });
