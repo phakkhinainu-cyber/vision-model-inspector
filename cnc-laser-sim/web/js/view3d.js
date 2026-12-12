@@ -465,15 +465,35 @@
       const s = this.app.settings;
       if (s.mode === 'lathe') { this.buildLatheTool(latheTool || { type: 'turn' }); return; }
       if (s.mode === 'laser') {
-        const head = new T.Mesh(new T.CylinderGeometry(4, 4, 14, 24), new T.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 }));
-        head.rotation.x = Math.PI / 2; head.position.z = 16;
-        const nozzle = new T.Mesh(new T.ConeGeometry(3, 6, 24), new T.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.3 }));
-        nozzle.rotation.x = -Math.PI / 2; nozzle.position.z = 6;
-        const beamMat = new T.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.85 });
-        this.beam = new T.Mesh(new T.CylinderGeometry(0.2, 0.2, 3, 8), beamMat);
-        this.beam.rotation.x = Math.PI / 2; this.beam.position.z = 1.5;
-        this.glow = new T.Mesh(new T.SphereGeometry(1.2, 16, 12), new T.MeshBasicMaterial({ color: 0xffd0a0, transparent: true, opacity: 0.9 }));
-        this.tool.add(head, nozzle, this.beam, this.glow);
+        // Diode laser module. Local z = 0 is where the beam meets the work surface;
+        // the lens sits `gap` mm above it (it never goes into the material).
+        const gap = 12 + (s.sheetT || 3);
+        this.laserGap = gap;
+        const dark = new T.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.6, roughness: 0.45 });
+        const alu = new T.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.85, roughness: 0.3 });
+        const lens = new T.Mesh(new T.CylinderGeometry(3.2, 3.6, 6, 24), alu);
+        lens.rotation.x = Math.PI / 2; lens.position.z = gap + 3;
+        const body = new T.Mesh(new T.BoxGeometry(20, 20, 26), dark);
+        body.position.z = gap + 6 + 13;
+        const fins = new T.Group();
+        for (let k = -2; k <= 2; k++) {
+          const f = new T.Mesh(new T.BoxGeometry(1, 23, 24), alu);
+          f.position.set(k * 4, 0, gap + 6 + 13);
+          fins.add(f);
+        }
+        const fan = new T.Mesh(new T.BoxGeometry(22, 22, 6), new T.MeshStandardMaterial({ color: 0x111827, metalness: 0.3, roughness: 0.6 }));
+        fan.position.z = gap + 6 + 26 + 3;
+        // beam: unit length, stretched every frame from the lens down to the surface
+        this.beam = new T.Mesh(new T.CylinderGeometry(0.12, 0.45, 1, 10, 1, true),
+          new T.MeshBasicMaterial({ color: 0x8b7bff, transparent: true, opacity: 0.85, depthWrite: false, blending: T.AdditiveBlending }));
+        this.beam.rotation.x = Math.PI / 2;
+        // burn spot: flat glowing disc lying on the surface (not a ball sunk into the sheet)
+        this.glow = new T.Group();
+        const halo = new T.Mesh(new T.CircleGeometry(1, 24), new T.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0.55, depthWrite: false, blending: T.AdditiveBlending }));
+        const core = new T.Mesh(new T.CircleGeometry(0.35, 16), new T.MeshBasicMaterial({ color: 0xfff4dc, transparent: true, opacity: 0.95, depthWrite: false }));
+        core.position.z = 0.02;
+        this.glow.add(halo, core);
+        this.tool.add(lens, body, fins, fan, this.beam, this.glow);
       } else {
         this.buildEndMill(s);
         this.beam = this.glow = null;
@@ -603,12 +623,20 @@
           }
         }
         if (this.beam) {
+          // the head follows X/Y, but stays above the work surface whatever Z the program uses
+          const top = this.app.getStockBox().max[2];
+          const gz = Math.max(pos.z, top);
+          this.tool.position.z = gz;
+          const above = gz - top;            // focal point raised above the surface (e.g. Z+ moves)
+          const gap = this.laserGap || 15;
           const on = m.laser && pos.f < 1;
           this.beam.visible = on; this.glow.visible = on;
           if (on) {
-            const sc = 0.5 + m.power * 1.5;
-            this.glow.scale.setScalar(sc);
-            this.beam.material.opacity = 0.4 + 0.6 * m.power;
+            this.beam.scale.y = gap + above;
+            this.beam.position.z = (gap - above) / 2;
+            this.glow.position.z = -above + 0.06;
+            this.glow.scale.setScalar(0.6 + m.power * 1.4);
+            this.beam.material.opacity = 0.35 + 0.6 * m.power;
           }
         }
       } else {
@@ -672,6 +700,15 @@
         mesh.userData.noCap = true;
         group.add(mesh);
       });
+      if (kind === 'all' || kind === 'sheet') {
+        // solid outer edge of the sheet (only the four sides of a box)
+        const edge = new T.MeshLambertMaterial({ color: new T.Color(pm.color).multiplyScalar(0.72), transparent: clear, opacity: clear ? pm.opacity : 1 });
+        const none = new T.MeshBasicMaterial({ visible: false });
+        const walls = new T.Mesh(new T.BoxGeometry(w, h, thick), [edge, edge, edge, edge, none, none]);
+        walls.position.set(sim.box.min[0] + w / 2, sim.box.min[1] + h / 2, sim.box.max[2] - thick / 2);
+        walls.userData.noCap = true;
+        group.add(walls);
+      }
       return { group, tex, kind, count: sim.canvasCount(kind) };
     }
 
