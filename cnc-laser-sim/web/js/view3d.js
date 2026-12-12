@@ -143,6 +143,119 @@
     return c;
   }
 
+  /* ---- geometry helpers for machine parts (chuck, tool holders) ---- */
+  // transformed, non-indexed copies of several geometries merged into one (position + normal)
+  // With a colour per part ([geometry, matrix, 0xRRGGBB]) the result carries vertex colours, so
+  // differently coloured parts can share one material and one draw call.
+  function mergeGeo(parts) {
+    let n = 0;
+    const gs = parts.map(([g, m]) => {
+      const q = g.index ? g.toNonIndexed() : g.clone();
+      if (m) q.applyMatrix4(m);
+      g.dispose(); n += q.attributes.position.count; return q;
+    });
+    const colored = parts.some((p) => p[2] !== undefined);
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = colored ? new Float32Array(n * 3) : null;
+    let o = 0;
+    gs.forEach((q, i) => {
+      const c = q.attributes.position.count;
+      pos.set(q.attributes.position.array, o * 3); nor.set(q.attributes.normal.array, o * 3);
+      if (col) { const cc = new T.Color(parts[i][2] === undefined ? 0xffffff : parts[i][2]); for (let v = o; v < o + c; v++) { col[v * 3] = cc.r; col[v * 3 + 1] = cc.g; col[v * 3 + 2] = cc.b; } }
+      o += c; q.dispose();
+    });
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new T.BufferAttribute(nor, 3));
+    if (col) g.setAttribute('color', new T.BufferAttribute(col, 3));
+    return g;
+  }
+  // surface of revolution about the X axis from an open polyline of [x, r] points; each segment gets
+  // its own normal, so edges stay crisp. Walk the profile with the solid on the right-hand side
+  // (e.g. outer surface from back to front) and normals point out of the solid.
+  function revolveX(prof, N) {
+    const pos = [], nor = [], idx = [];
+    for (let k = 0; k < prof.length - 1; k++) {
+      const p = prof[k], q = prof[k + 1];
+      const dx = q[0] - p[0], dr = q[1] - p[1], len = Math.hypot(dx, dr);
+      if (len < 1e-6) continue;
+      const nx = -dr / len, nr = dx / len, base = pos.length / 3;
+      for (let j = 0; j <= N; j++) {
+        const a = (j / N) * Math.PI * 2, sn = Math.sin(a), cs = Math.cos(a);
+        pos.push(p[0], -p[1] * sn, p[1] * cs, q[0], -q[1] * sn, q[1] * cs);
+        nor.push(nx, -nr * sn, nr * cs, nx, -nr * sn, nr * cs);
+      }
+      for (let j = 0; j < N; j++) { const a = base + 2 * j; idx.push(a, a + 2, a + 1, a + 3, a + 1, a + 2); }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+    g.setIndex(idx);
+    return g;
+  }
+  // smooth shading across faces that meet at less than creaseDeg, crisp edges elsewhere
+  function smoothNormals(g, creaseDeg) {
+    if (g.index) g = g.toNonIndexed();
+    const pos = g.attributes.position.array, nf = pos.length / 9;
+    const fn = new Float32Array(nf * 3);
+    for (let f = 0; f < nf; f++) {
+      const o = f * 9;
+      const ax = pos[o + 3] - pos[o], ay = pos[o + 4] - pos[o + 1], az = pos[o + 5] - pos[o + 2];
+      const bx = pos[o + 6] - pos[o], by = pos[o + 7] - pos[o + 1], bz = pos[o + 8] - pos[o + 2];
+      let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
+      const l = Math.hypot(x, y, z) || 1; fn[f * 3] = x / l; fn[f * 3 + 1] = y / l; fn[f * 3 + 2] = z / l;
+    }
+    const groups = new Map();
+    for (let v = 0; v < nf * 3; v++) {
+      const k = Math.round(pos[v * 3] * 500) + ',' + Math.round(pos[v * 3 + 1] * 500) + ',' + Math.round(pos[v * 3 + 2] * 500);
+      const l = groups.get(k); if (l) l.push(v); else groups.set(k, [v]);
+    }
+    const c = Math.cos(creaseDeg * Math.PI / 180), out = new Float32Array(nf * 9);
+    for (const l of groups.values()) {
+      for (const v of l) {
+        const f = (v / 3) | 0;
+        let sx = 0, sy = 0, sz = 0;
+        for (const u of l) {
+          const h = (u / 3) | 0;
+          if (fn[f * 3] * fn[h * 3] + fn[f * 3 + 1] * fn[h * 3 + 1] + fn[f * 3 + 2] * fn[h * 3 + 2] >= c) { sx += fn[h * 3]; sy += fn[h * 3 + 1]; sz += fn[h * 3 + 2]; }
+        }
+        const sl = Math.hypot(sx, sy, sz) || 1;
+        out[v * 3] = sx / sl; out[v * 3 + 1] = sy / sl; out[v * 3 + 2] = sz / sl;
+      }
+    }
+    g.setAttribute('normal', new T.BufferAttribute(out, 3));
+    return g;
+  }
+  // helical-fluted cutting body along +z with a conical point of height tipH at z = 0
+  function flutedBody(r, len, tipH, flutes) {
+    const twist = Math.tan(30 * Math.PI / 180) / r;
+    const na = 48, nz = Math.max(24, Math.min(160, Math.round(len / Math.max(0.3, r * 0.15))));
+    const pos = [], idx = [];
+    for (let k = 0; k <= nz; k++) {
+      const z = len * k / nz, re = z < tipH ? r * z / tipH : r;
+      for (let a = 0; a <= na; a++) {
+        const th = (a / na) * Math.PI * 2;
+        let u = (th * flutes + z * twist * flutes) / (Math.PI * 2);
+        u -= Math.floor(u);
+        const rad = re * (1 - 0.34 * Math.pow(0.5 - 0.5 * Math.cos(u * Math.PI * 2), 2.2));
+        pos.push(rad * Math.cos(th), rad * Math.sin(th), z);
+      }
+    }
+    for (let k = 0; k < nz; k++) for (let a = 0; a < na; a++) {
+      const p = k * (na + 1) + a, q = p + 1, p2 = p + na + 1, q2 = p2 + 1;
+      idx.push(p, q, p2, q, q2, p2);
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+  const M4 = () => new T.Matrix4();
+  const mT = (x, y, z) => M4().makeTranslation(x, y, z);
+  const mRx = (a) => M4().makeRotationX(a);
+  const AX_X = M4().makeRotationZ(-Math.PI / 2); // cylinder axis Y -> X
+  const AX_Z = M4().makeRotationX(Math.PI / 2);  // cylinder axis Y -> Z
+
   class View3D {
     constructor(container, app) {
       this.container = container;
@@ -253,6 +366,9 @@
       const th = this.app.theme;
       this.scene.background = new T.Color(th.bg3d);
       const box = this.app.getStockBox();
+      const lathe = this.app.settings.mode === 'lathe';
+      const cd = lathe ? LatheGCode.chuckDims(box.max[1]) : null;
+      if (lathe) { box.min[0] -= cd.Lc + cd.Lb; box.min[1] = -cd.Rc; box.max[1] = cd.Rc; } // floor under the chuck too
       const size = Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1], 10);
       let step = Math.pow(10, Math.floor(Math.log10(size / 4)));
       if (size / step > 40) step *= 5;
@@ -264,7 +380,7 @@
         pts.push(cx + v, cy - ext, 0, cx + v, cy + ext, 0);
         pts.push(cx - ext, cy + v, 0, cx + ext, cy + v, 0);
       }
-      const gz = Math.min(box.min[2], 0) - 0.01;
+      const gz = lathe ? -cd.Rc - 4 : Math.min(box.min[2], 0) - 0.01;
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
       const grid = new T.LineSegments(g, new T.LineBasicMaterial({ color: th.grid3d, transparent: true, opacity: 0.5 }));
@@ -855,56 +971,86 @@
       const box = this.app.getStockBox();
       const R = box.max[1];
       const zMin = box.min[0];
-      // 3-jaw chuck (spins while the spindle runs). Stepped hard jaws close onto the bar.
-      // Parts that share a material are merged into one mesh (few draw calls).
+      // 3-jaw power chuck (spins while the spindle runs): body with a ground face, three
+      // guideways with master jaws, bolted stepped top jaws that close onto the bar, mounting
+      // screws, key sockets on the rim, back plate and spindle nose. Parts that share a
+      // material are merged so the chuck costs only a few draw calls.
       const d = LatheGCode.chuckDims(R);
       const chuck = new T.Group();
-      const steel = new T.MeshStandardMaterial({ color: 0x8a919b, metalness: 0.6, roughness: 0.45 });
-      const dark = new T.MeshStandardMaterial({ color: 0x2b313a, metalness: 0.4, roughness: 0.6 });
-      const jawMat = new T.MeshStandardMaterial({ color: 0xb8bec6, metalness: 0.7, roughness: 0.35 });
-      const x0 = zMin - 0.5; // chuck face (small gap to the bar's end face)
-      const M = () => new T.Matrix4();
-      const X90 = M().makeRotationZ(-Math.PI / 2); // cylinder axis Y -> X
-      const at = (x, y, z) => M().makeTranslation(x, y, z);
-      const merge = (parts, mat) => {
-        let n = 0;
-        const gs = parts.map(([g, m]) => { const q = (g.index ? g.toNonIndexed() : g.clone()); q.applyMatrix4(m); n += q.attributes.position.count; return q; });
-        const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
-        let o = 0;
-        for (const q of gs) { pos.set(q.attributes.position.array, o * 3); nor.set(q.attributes.normal.array, o * 3); o += q.attributes.position.count; q.dispose(); }
-        const g = new T.BufferGeometry();
-        g.setAttribute('position', new T.BufferAttribute(pos, 3));
-        g.setAttribute('normal', new T.BufferAttribute(nor, 3));
-        return new T.Mesh(g, mat);
-      };
-      const steelParts = [
-        [new T.CylinderGeometry(d.Rc, d.Rc, d.Lc, 56), at(x0 - d.Lc / 2, 0, 0).multiply(X90)],
-        [new T.CylinderGeometry(d.Rc * 0.96, d.Rc, 2, 56), at(x0 - 1, 0, 0).multiply(X90)] // chamfered front edge
-      ];
-      const darkParts = [[new T.CylinderGeometry(d.Rc * 0.78, d.Rc * 0.78, d.Lc * 0.35, 40), at(x0 - d.Lc - d.Lc * 0.175, 0, 0).multiply(X90)]];
-      const slotLen = d.Rc * 0.95 - R * 0.6;
+      // one vertex-coloured material: the whole static chuck is one mesh, each jaw one more
+      const chuckMat = new T.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.6, roughness: 0.42 });
+      const C = { body: 0x6e757f, face: 0xa9b0b9, back: 0x4b525c, dark: 0x101317, master: 0x636b76, jaw: 0xc3c9d0, oxide: 0x363b43 };
+      const st = [];
+      const x0 = zMin - 0.5;                  // chuck face (small gap to the bar's end face)
+      const b = Math.min(1.2, Math.max(0.35, d.Rc * 0.012)); // edge chamfer
+      const xf = x0 - d.Dp - b;               // guideway floor = front of the body under the face ring
+      const xb = x0 - d.Lc, c = Math.min(1.5, d.Lc * 0.04);
+      const Rp = d.Rc * 0.9, Rsp = d.Rc * 0.62, xs = xb - d.Lb - d.Ls;
+      st.push([revolveX([[xb, d.rb], [xb, d.Rc - c], [xb + c, d.Rc], [xf, d.Rc], [xf, d.rb]], 72), null, C.body]);
+      st.push([revolveX([[xb - d.Lb, Rsp], [xb - d.Lb, Rp - c], [xb - d.Lb + c, Rp], [xb, Rp]], 64), null, C.back]);
+      st.push([revolveX([[xs, d.rb], [xs, Rsp - c], [xs + c, Rsp], [xb - d.Lb, Rsp]], 48), null, C.back]);
+      st.push([revolveX([[xf, d.rb], [xs, d.rb]], 48), null, C.dark]); // through bore
+      // face ring: three sectors between the guideways, chamfered, with counterbores for the mounting screws
+      const ang = (k) => k * Math.PI * 2 / 3;   // jaw k points along (y, z) = (-sin a, cos a)
+      const Ro = d.Rc - b, rbo = d.rb + b, hwo = d.ws / 2 + b;
+      const rcb = Math.min(7, Math.max(2.5, d.Rc * 0.05)), rmb = (d.rb + d.Rc) * 0.5;
+      const shapes = [];
       for (let k = 0; k < 3; k++) {
-        const a = k * Math.PI * 2 / 3;
-        darkParts.push([new T.BoxGeometry(0.6, d.w * 1.15, slotLen), M().makeRotationX(a).multiply(at(x0 + 0.25, 0, R * 0.6 + slotLen / 2))]); // jaw slot
-        darkParts.push([new T.BoxGeometry(0.6, 6, 6), M().makeRotationX(a + Math.PI / 3).multiply(at(x0 + 0.25, 0, d.Rc * 0.78))]); // key socket
+        const f1 = ang(k) + Math.PI / 2, f2 = f1 + Math.PI * 2 / 3, fm = f1 + Math.PI / 3;
+        const pts = [];
+        const arc = (r, a0, a1, n) => { for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; pts.push(new T.Vector2(r * Math.cos(a), r * Math.sin(a))); } };
+        arc(Ro, f1 + Math.asin(hwo / Ro), f2 - Math.asin(hwo / Ro), 40);
+        arc(rbo, f2 - Math.asin(hwo / rbo), f1 + Math.asin(hwo / rbo), 20);
+        const sh = new T.Shape(pts);
+        const hole = new T.Path(); hole.absarc(rmb * Math.cos(fm), rmb * Math.sin(fm), rcb + b, 0, Math.PI * 2, false);
+        sh.holes.push(hole);
+        shapes.push(sh);
       }
-      chuck.add(merge(steelParts, steel), merge(darkParts, dark));
-      this.jawSlides = [];
-      const l2 = d.grip * 0.55 + 0.5;
+      const ring = new T.ExtrudeGeometry(shapes, { depth: d.Dp, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 1, curveSegments: 20, steps: 1 });
+      ring.applyMatrix4(M4().set(0, 0, 1, x0 - d.Dp - b, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)); // shape (u,v) -> (y,z), depth -> x
+      st.push([smoothNormals(ring, 30), null, C.face]);
+      // mounting screws in their counterbores, key sockets with bushes on the rim
+      const pr = Math.min(10, Math.max(3.5, d.Rc * 0.075)), xk = xf - (xf - xb) * 0.42;
       for (let k = 0; k < 3; k++) {
-        // jaw: gripping step on the bar, wider outer step, two cap screws; it slides radially
+        const fm = ang(k) + Math.PI / 2 + Math.PI / 3, a = fm - Math.PI / 2;
+        const toR = (x, r) => mRx(a).multiply(mT(x, 0, r));
+        const top = x0 - 1.2;
+        st.push([new T.CylinderGeometry(rcb, rcb, 0.3, 24), toR(xf + 0.15, rmb).multiply(AX_X), C.dark]);
+        st.push([new T.CylinderGeometry(rcb * 0.78, rcb * 0.78, top - xf, 24), toR((top + xf) / 2, rmb).multiply(AX_X), C.oxide]);
+        st.push([new T.CylinderGeometry(rcb * 0.4, rcb * 0.4, 0.6, 6), toR(top, rmb).multiply(AX_X), C.dark]);
+        st.push([new T.CylinderGeometry(pr, pr, 0.8, 28), toR(xk, d.Rc + 0.1).multiply(AX_Z), C.face]);
+        st.push([new T.BoxGeometry(pr, pr, 0.6), toR(xk, d.Rc + 0.4), C.dark]);
+      }
+      chuck.add(new T.Mesh(mergeGeo(st), chuckMat));
+      // jaws: master jaw in the guideway, stepped top jaw on it, two counterbored cap screws.
+      // Built pointing along +z, then turned into place; each slides radially.
+      this.jawSlides = [];
+      const bj = Math.min(0.4, d.w * 0.04), xj = x0 + d.lift;
+      const r1 = R + d.s1, r2 = r1 + d.s2, r3 = R + d.Lj;
+      const open = Math.max(4, R * 0.25);
+      const m0 = Math.max(r1, d.rb + 0.6), m1 = Math.min(r3 - 1, d.Rc - 0.6 - open);
+      const prof = [[xj + bj, R + bj], [xj + d.H1, R + bj], [xj + d.H1, r1], [xj + d.H2, r1], [xj + d.H2, r2], [xj + d.H3, r2], [xj + d.H3, r3], [xj + bj, r3]];
+      const xt = xj + d.H3 + bj, rh = Math.min(d.w * 0.17, d.s3 * 0.17);
+      for (let k = 0; k < 3; k++) {
+        const jp = [];
+        const top = new T.ExtrudeGeometry(new T.Shape(prof.map((p) => new T.Vector2(p[0], p[1]))),
+          { depth: d.w - 2 * bj, bevelEnabled: true, bevelThickness: bj, bevelSize: bj, bevelSegments: 1, steps: 1 });
+        jp.push([top, M4().set(1, 0, 0, 0, 0, 0, -1, d.w / 2 - bj, 0, 1, 0, 0, 0, 0, 0, 1), C.jaw]); // (u,v) -> (x,z), depth -> -y
+        if (m1 > m0 + 1) jp.push([new T.BoxGeometry(xj - xf, d.ws - 0.3, m1 - m0), mT((xj + xf) / 2, 0, (m0 + m1) / 2), C.master]);
+        for (const f of [0.3, 0.72]) {
+          const z = r2 + d.s3 * f;
+          jp.push([new T.CylinderGeometry(rh * 1.25, rh * 1.25, 0.3, 24), mT(xt + 0.15, 0, z).multiply(AX_X), C.dark]);
+          jp.push([new T.CylinderGeometry(rh, rh, 0.6, 24), mT(xt + 0.3, 0, z).multiply(AX_X), C.oxide]);
+          jp.push([new T.CylinderGeometry(rh * 0.5, rh * 0.5, 0.3, 6), mT(xt + 0.6, 0, z).multiply(AX_X), C.dark]);
+        }
         const slide = new T.Group();
-        slide.add(merge([
-          [new T.BoxGeometry(d.grip + 0.5, d.w, d.h1), at(x0 + (d.grip + 0.5) / 2, 0, R + d.h1 / 2)],
-          [new T.BoxGeometry(l2, d.w, d.h2), at(x0 + l2 / 2, 0, R + d.h1 + d.h2 / 2)]
-        ], jawMat));
-        slide.add(merge([0.3, 0.72].map((f) => [new T.CylinderGeometry(d.w * 0.17, d.w * 0.17, 1.2, 14), at(x0 + l2 + 0.6, 0, R + d.h1 + d.h2 * f).multiply(X90)]), dark));
-        const jawG = new T.Group(); jawG.rotation.x = k * Math.PI * 2 / 3; jawG.add(slide);
+        slide.add(new T.Mesh(mergeGeo(jp), chuckMat));
+        const jawG = new T.Group(); jawG.rotation.x = ang(k); jawG.add(slide);
         this.jawSlides.push(slide);
         chuck.add(jawG);
       }
       // jaws open, then close onto the bar when a job is loaded
-      this.jawAnim = { start: performance.now(), dur: 700, open: Math.max(4, R * 0.25) };
+      this.jawAnim = { start: performance.now(), dur: 700, open };
       this.animating = true;
       chuck.traverse((o) => { if (o.isMesh) o.userData.capColor = 0x3b4250; });
       this.chuck = chuck;
@@ -1052,49 +1198,91 @@
       this.tool.add(cutter);
     }
 
+    // Lathe tools, tip at the origin. The rake face lies in the plane y = 0 and faces -y (towards
+    // the default camera and the oncoming material for M03); the tool body is on the +y side.
     buildLatheTool(tt) {
       const box = this.app.getStockBox();
       const k = Math.max(2.5, Math.min(8, (box.max[1] - box.min[1]) * 0.08));
-      const insertMat = new T.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.4, roughness: 0.4 });
-      const holderMat = new T.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 });
-      const ext = (ptsUV, depth, mat) => {
-        const sh = new T.Shape(ptsUV.map((p) => new T.Vector2(p[0], p[1])));
-        const g = new T.ExtrudeGeometry(sh, { depth, bevelEnabled: false });
-        g.translate(0, 0, -depth / 2);
-        const m = new T.Mesh(g, mat);
-        m.rotation.x = Math.PI / 2; // shape (u,v) -> world (x,z)
-        return m;
+      const mat = (color, metalness, roughness) => new T.MeshStandardMaterial({ color, metalness, roughness });
+      // coated carbide insert: dark rake face, gold flanks; black-oxide holders on a grey tool block
+      const insertMats = [mat(0x9a7a34, 0.6, 0.35), mat(0xd1a94e, 0.7, 0.35)];
+      const HOLDER = 0x3b4149, BLOCK = 0x5b636e, DARK = 0x0d1014;
+      const holderMat = mat(HOLDER, 0.6, 0.4);
+      const add = (g, m) => { const o = new T.Mesh(g, m); this.tool.add(o); return o; };
+      // holders, blocks and screws are merged into one vertex-coloured mesh (one draw call)
+      const tp = [];
+      const part = (g, color) => tp.push([g, null, color]);
+      // prism from an (x, z) outline, spanning y0 .. y0 + depth, optional chamfered edges
+      const prism = (pts, y0, depth, bevel) => {
+        const bv = bevel || 0;
+        const g = new T.ExtrudeGeometry(new T.Shape(pts.map((p) => new T.Vector2(p[0], p[1]))),
+          bv ? { depth: depth - 2 * bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelSegments: 1, steps: 1 } : { depth, bevelEnabled: false, steps: 1 });
+        g.applyMatrix4(M4().set(1, 0, 0, 0, 0, 0, -1, y0 + depth - bv, 0, 1, 0, 0, 0, 0, 0, 1));
+        return g;
       };
+      const box3 = (x0, x1, y0, y1, z0, z1) => { const g = new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0); g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); return g; };
+      // socket-head screw seated in a face that faces -y at y = yf
+      const screw = (x, yf, z, rr, sides) => {
+        const h = Math.max(0.15, rr * 0.12);
+        tp.push([new T.CylinderGeometry(rr * 1.2, rr * 1.2, h, 24), mT(x, yf - h / 2, z), DARK]);
+        tp.push([new T.CylinderGeometry(rr, rr, 2 * h, 24), mT(x, yf - h, z), HOLDER]);
+        tp.push([new T.CylinderGeometry(rr * 0.45, rr * 0.45, h, sides || 6), mT(x, yf - 2.1 * h, z), DARK]);
+      };
+      const rhombus = (sz, a1, a2) => { // 80 degree insert, cutting corner at the origin
+        const e1 = [Math.cos(a1), Math.sin(a1)], e2 = [Math.cos(a2), Math.sin(a2)];
+        return [[0, 0], [sz * e2[0], sz * e2[1]], [sz * (e1[0] + e2[0]), sz * (e1[1] + e2[1])], [sz * e1[0], sz * e1[1]]];
+      };
+      const deg = Math.PI / 180;
       const type = tt.type;
       if (type === 'drill') {
+        // twist drill (118 degree point, two helical flutes) in a sleeve holder, along +x
         const r = (tt.size || this.app.settings.latheDrill) / 2;
-        const L = Math.max(60, r * 8);
-        const tip = new T.Mesh(new T.ConeGeometry(r, r * 0.6, 24), new T.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.25 }));
-        tip.rotation.z = Math.PI / 2; tip.position.x = r * 0.3;
-        const body = new T.Mesh(new T.CylinderGeometry(r, r, L, 24), new T.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.25 }));
-        body.rotation.z = Math.PI / 2; body.position.x = r * 0.6 + L / 2;
-        this.tool.add(tip, body);
+        const L = Math.max(60, r * 8), Lf = Math.max(L * 0.65, 4 * r);
+        const steel = mat(0xc3c9d1, 0.85, 0.3);
+        add(mergeGeo([[flutedBody(r, Lf, r / Math.tan(59 * deg), 2), M4().makeRotationY(Math.PI / 2)],
+          [new T.CylinderGeometry(r * 0.97, r * 0.97, L - Lf + 1, 32), mT(Lf - 1 + (L - Lf + 1) / 2, 0, 0).multiply(AX_X)]]), steel);
+        const Rh = Math.max(r * 1.7, r + 6), Lh = Math.max(25, r * 3), xh = L * 0.82;
+        part(new T.CylinderGeometry(Rh * 0.85, Rh, Rh * 0.5, 40).applyMatrix4(mT(xh + Rh * 0.25, 0, 0).multiply(AX_X)), HOLDER);
+        part(new T.CylinderGeometry(Rh, Rh, Lh, 40).applyMatrix4(mT(xh + Rh * 0.5 + Lh / 2, 0, 0).multiply(AX_X)), BLOCK);
       } else if (type === 'bore') {
-        const bar = new T.Mesh(new T.CylinderGeometry(k * 0.6, k * 0.6, k * 14, 20), holderMat);
-        bar.rotation.z = Math.PI / 2; bar.position.set(k * 7.5, 0, -k * 0.7);
-        this.tool.add(bar, ext([[0, 0], [k * 0.8, -k * 0.5], [k * 1.4, -k * 0.5], [k * 1.4, k * 0.1]], k * 0.5, insertMat));
+        // boring bar: round bar along +x with an 80 degree insert at its end
+        const sz = 0.7 * k, t = 0.3 * k, rb = 0.5 * k, yc = 0.3 * k, zc = -0.62 * k, Lb = 18 * k;
+        add(new T.CylinderGeometry(rb, rb, Lb - 0.9 * sz, 32).applyMatrix4(mT((Lb + 0.9 * sz) / 2, yc, zc).multiply(AX_X)), holderMat);
+        const ins = rhombus(sz, -85 * deg, -5 * deg);
+        add(prism(ins, 0, t), insertMats);
+        screw(sz * 0.54, 0, -sz * 0.54, sz * 0.2, 6);
+        part(box3(Lb - 3 * k, Lb + 0.5 * k, yc - 1.3 * k, yc + 1.3 * k, zc - 1.3 * k, zc + 1.1 * k), BLOCK);
       } else if (type === 'groove' || type === 'part') {
+        // grooving / parting insert clamped in a thin blade
         const w = Math.max(0.5, tt.size || 3);
-        this.tool.add(ext([[0, 0], [w, 0], [w, k * 1.5], [0, k * 1.5]], w * 0.9, insertMat));
-        const blade = new T.Mesh(new T.BoxGeometry(w * 0.9, w * 0.8, k * 6), holderMat);
-        blade.position.set(w / 2, 0, k * 1.5 + k * 3);
-        this.tool.add(blade);
+        add(prism([[0, 0], [w, 0], [w * 0.95, 1.5 * k], [w * 0.05, 1.5 * k]], 0, 1.3 * k), insertMats);
+        part(box3(w * 0.1, w * 0.9, 0.1 * k, 3.6 * k, 1.0 * k, 7 * k), HOLDER);
+        part(box3(w / 2 - 1.5 * k, w / 2 + 1.5 * k, -0.4 * k, 4 * k, 5 * k, 7.4 * k), BLOCK);
+        screw(w / 2, -0.4 * k, 5.6 * k, 0.45 * k); screw(w / 2, -0.4 * k, 6.8 * k, 0.45 * k);
       } else if (type === 'thread') {
-        this.tool.add(ext([[0, 0], [k * 0.5, k * 0.87], [-k * 0.5, k * 0.87]], k * 0.4, insertMat));
-        const sh = new T.Mesh(new T.BoxGeometry(k * 1.2, k * 1.2, k * 6), holderMat);
-        sh.position.set(0, 0, k * 0.87 + k * 3);
-        this.tool.add(sh);
+        // laydown 60 degree threading insert
+        const t = 0.55 * k, a = 2.6 * k, zTop = 1.9 * k + 2.2 * a;
+        add(prism([[0, 0], [0.8 * k, 1.39 * k], [-0.8 * k, 1.39 * k]], 0, t), insertMats);
+        screw(0, 0, 0.93 * k, 0.22 * k, 6);
+        part(prism([[-0.5 * k, 0.6 * k], [0.5 * k, 0.6 * k], [a / 2, 1.9 * k], [a / 2, zTop], [-a / 2, zTop], [-a / 2, 1.9 * k]], t, a, a * 0.04), HOLDER);
+        part(box3(-0.85 * a, 0.85 * a, t - 0.3 * a, t + 1.5 * a, zTop - 1.8 * a, zTop + 0.2 * a), BLOCK);
+        screw(0, t - 0.3 * a, zTop - 1.25 * a, 0.22 * a); screw(0, t - 0.3 * a, zTop - 0.45 * a, 0.22 * a);
       } else {
-        this.tool.add(ext([[0, 0], [k * 0.35, k], [k * 1.4, k * 1.2], [k * 1.0, k * 0.2]], k * 0.45, insertMat));
-        const sh = new T.Mesh(new T.BoxGeometry(k * 1.6, k * 1.6, k * 8), holderMat);
-        sh.position.set(k * 1.6, 0, k * 1.1 + k * 4);
-        this.tool.add(sh);
+        // external turning holder (95 degree lead, 80 degree rhombic insert with a centre screw)
+        const sz = 2.2 * k, t = 0.75 * k, a = 3.6 * k, xa = 0.3 * sz, zTop = 1.6 * sz + 2.2 * a;
+        const ins = rhombus(sz, 85 * deg, 5 * deg);
+        add(prism(ins, 0, t), insertMats);
+        screw(sz * 0.54, 0, sz * 0.54, sz * 0.2, 6);
+        part(prism([[0.14 * sz, 0.12 * sz], [xa + a, 0.2 * sz], [xa + a, zTop], [xa, zTop], [xa, 1.6 * sz], [0.2 * sz, 1.05 * sz]], t, a, a * 0.04), HOLDER);
+        // pocket walls behind the insert's two back edges
+        const P1 = ins[3], P2 = ins[2], P3 = ins[1], wf = 0.13 * sz;
+        const n12 = [-Math.sin(5 * deg), Math.cos(5 * deg)], n23 = [Math.cos(-5 * deg), Math.sin(-5 * deg)];
+        const Q1 = [P1[0] + 0.4 * (P2[0] - P1[0]), P1[1] + 0.4 * (P2[1] - P1[1])], Q3 = [P3[0] + 0.4 * (P2[0] - P3[0]), P3[1] + 0.4 * (P2[1] - P3[1])];
+        part(prism([Q1, P2, Q3, [Q3[0] + wf * n23[0], Q3[1] + wf * n23[1]], [P2[0] + wf * (n12[0] + n23[0]), P2[1] + wf * (n12[1] + n23[1])], [Q1[0] + wf * n12[0], Q1[1] + wf * n12[1]]], 0, t), HOLDER);
+        part(box3(xa - 0.35 * a, xa + 1.35 * a, t - 0.3 * a, t + 1.5 * a, zTop - 1.8 * a, zTop + 0.2 * a), BLOCK);
+        screw(xa + a / 2, t - 0.3 * a, zTop - 1.25 * a, 0.22 * a); screw(xa + a / 2, t - 0.3 * a, zTop - 0.45 * a, 0.22 * a);
       }
+      if (tp.length) add(mergeGeo(tp), new T.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.6, roughness: 0.42 }));
       this.beam = this.glow = null;
       this.needsDraw = true;
     }

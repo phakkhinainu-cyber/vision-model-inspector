@@ -865,16 +865,24 @@
     return L.join('\n');
   }
 
-  // 3-jaw chuck proportions for a bar of radius R (mm), shared by the 2D and 3D views.
-  // Jaws are stepped hard jaws whose gripping step sits on the bar's surface.
+  // 3-jaw power chuck proportions for a bar of radius R (mm), shared by the 2D and 3D views.
+  // Stepped top jaws sit on master jaws that slide in guideways cut in the chuck face;
+  // the gripping step closes onto the bar's surface.
   function chuckDims(R) {
-    const Rc = Math.max(R * 2.4, R + 30);          // chuck body radius
-    const Lc = Math.max(30, Rc * 0.7);             // body length
-    const grip = Math.min(15, Math.max(8, R * 0.5)); // how far the jaws reach along the bar
-    const w = Math.max(8, Math.min(R * 0.55, 24)); // jaw width
-    const h1 = Math.max(6, (Rc - R) * 0.33);       // gripping step height
-    const h2 = Math.max(6, (Rc - R) * 0.42);       // outer step height
-    return { Rc, Lc, grip, w, h1, h2 };
+    const Rc = Math.max(R * 2.4, R + 30);            // chuck body radius
+    const Lc = Math.max(30, Rc * 0.7);               // body length
+    const grip = Math.min(15, Math.max(8, R * 0.5)); // axial height of the gripping step
+    const w = Math.max(8, Math.min(R * 0.55, 24));   // jaw width
+    const ws = w + 0.8;                              // guideway width
+    const rb = Math.max(Rc * 0.28, ws * 0.7);        // through bore
+    const Lj = Math.min((Rc - R) * 0.78, Rc - R - 1.5); // top jaw radial length
+    const s1 = Lj * 0.24, s2 = Lj * 0.24, s3 = Lj - s1 - s2; // radial steps
+    const H1 = grip, H2 = grip * 0.66, H3 = Math.max(4, grip * 0.4); // axial step heights
+    const Dp = Math.min(7, Math.max(2.5, Lc * 0.1)); // guideway depth
+    const lift = 0.8;                                // master jaw stands this far out of the face
+    return { Rc, Lc, grip, w, ws, rb, Lj, s1, s2, s3, H1, H2, H3, Dp, lift,
+      Lb: Math.min(30, Math.max(8, Lc * 0.28)),      // back plate
+      Ls: Lc * 0.6 };                                // spindle nose
   }
 
   global.LatheGCode = { parse, chuckDims, parseToolTable, defaultOptions, makeSim, shaftProgram,

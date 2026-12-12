@@ -547,18 +547,29 @@
       }
       // 3-jaw chuck: body behind the bar end, stepped jaws on the bar's surface (top and bottom)
       const d = LatheGCode.chuckDims(box.max[1]);
-      const R = box.max[1], x0 = box.min[0] - 0.5;
+      const R = box.max[1], x0 = box.min[0] - 0.5, xj = x0 + d.lift;
       const X = (z) => this.ox + z * this.scale, Y = (r) => this.oy - r * this.scale;
+      const rect = (xa, xb, r) => ctx.fillRect(X(xa), Y(r), (xb - xa) * this.scale, 2 * r * this.scale);
+      // spindle nose, back plate, chuck body
+      ctx.fillStyle = light ? 'rgba(71,85,105,0.5)' : 'rgba(30,41,59,0.85)';
+      rect(x0 - d.Lc - d.Lb - d.Ls, x0 - d.Lc - d.Lb, d.Rc * 0.62);
+      ctx.fillStyle = light ? 'rgba(100,116,139,0.5)' : 'rgba(51,65,85,0.85)';
+      rect(x0 - d.Lc - d.Lb, x0 - d.Lc, d.Rc * 0.9);
       ctx.fillStyle = light ? 'rgba(100,116,139,0.55)' : 'rgba(71,85,105,0.75)';
-      ctx.fillRect(X(x0 - d.Lc), Y(d.Rc), d.Lc * this.scale, 2 * d.Rc * this.scale);
-      ctx.fillStyle = light ? 'rgba(148,163,184,0.95)' : 'rgba(184,190,198,0.95)';
-      ctx.strokeStyle = light ? '#334155' : '#1e293b';
-      for (const sgn of [1, -1]) {
+      rect(x0 - d.Lc, x0, d.Rc);
+      ctx.strokeStyle = light ? '#334155' : '#1e293b'; ctx.lineWidth = 1;
+      const poly = (pts, sgn) => {
         ctx.beginPath();
-        const pts = [[x0, R], [x0 + d.grip + 0.5, R], [x0 + d.grip + 0.5, R + d.h1], [x0 + d.grip * 0.55 + 0.5, R + d.h1],
-          [x0 + d.grip * 0.55 + 0.5, R + d.h1 + d.h2], [x0, R + d.h1 + d.h2]];
         pts.forEach((p, k) => { const px = X(p[0]), py = Y(sgn * p[1]); k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
         ctx.closePath(); ctx.fill(); ctx.stroke();
+      };
+      const m0 = Math.max(R + d.s1, d.rb + 0.6), m1 = Math.min(R + d.Lj - 1, d.Rc - 0.6);
+      const r1 = R + d.s1, r2 = r1 + d.s2, r3 = R + d.Lj;
+      for (const sgn of [1, -1]) {
+        ctx.fillStyle = light ? 'rgba(100,116,139,0.9)' : 'rgba(89,97,108,0.95)'; // master jaw
+        poly([[x0, m0], [xj, m0], [xj, m1], [x0, m1]], sgn);
+        ctx.fillStyle = light ? 'rgba(148,163,184,0.95)' : 'rgba(194,200,207,0.95)'; // stepped top jaw
+        poly([[xj, R], [xj + d.H1, R], [xj + d.H1, r1], [xj + d.H2, r1], [xj + d.H2, r2], [xj + d.H3, r2], [xj + d.H3, r3], [xj, r3]], sgn);
       }
       void th;
     }
