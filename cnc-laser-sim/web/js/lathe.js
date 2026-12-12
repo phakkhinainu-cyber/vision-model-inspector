@@ -703,6 +703,30 @@
       return { outer: mk(this.rOut), inner: mk(this.rIn) };
     }
 
+    // The part split into solid pieces (cells with material: rOut > rIn). A faced-off end or a
+    // parted-off gap is left out, so an end face only spans the ring between bore and outside
+    // instead of being drawn as a full disc over the hole. [{ outer, inner, z0, z1 }]
+    parts(tol) {
+      tol = tol === undefined ? 0.02 : tol;
+      const out = [], solid = (k) => this.rOut[k] > this.rIn[k] + 1e-4;
+      let i = 0;
+      while (i < this.n) {
+        if (!solid(i)) { i++; continue; }
+        let j = i;
+        while (j + 1 < this.n && solid(j + 1)) j++;
+        const z0 = this.zMin + i * this.dz, z1 = this.zMin + (j + 1) * this.dz;
+        const mk = (arr) => {
+          const pts = [[z0, arr[i]]];
+          for (let k = i; k <= j; k++) pts.push([this.zMin + (k + 0.5) * this.dz, arr[k]]);
+          pts.push([z1, arr[j]]);
+          return simplifyPolyline(pts, tol);
+        };
+        out.push({ outer: mk(this.rOut), inner: mk(this.rIn), z0, z1 });
+        i = j + 1;
+      }
+      return out;
+    }
+
     // threaded stretches: [{ z0, z1, lead, inner }] (only those at least one lead long)
     threadRuns() {
       const runs = [];

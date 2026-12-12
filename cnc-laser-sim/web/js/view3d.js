@@ -1073,12 +1073,12 @@
       const sim = this.app.latheSim;
       if (!force && sim && sim.version === this.latheVersion) return;
       this.latheVersion = sim ? sim.version : -2;
-      let outer, inner;
-      if (sim) ({ outer, inner } = sim.outline());
+      let parts;
+      if (sim) parts = sim.parts();
       else {
         const box = this.app.getStockBox(), ls = this.app.getLatheStock();
-        outer = [[box.min[0], box.max[1]], [box.max[0], box.max[1]]];
-        inner = [[box.min[0], (ls.bore || 0) / 2], [box.max[0], (ls.bore || 0) / 2]];
+        parts = [{ outer: [[box.min[0], box.max[1]], [box.max[0], box.max[1]]],
+          inner: [[box.min[0], (ls.bore || 0) / 2], [box.max[0], (ls.bore || 0) / 2]], z0: box.min[0], z1: box.max[0] }];
       }
       // threaded stretches are drawn as a helical patch; the plain revolve skips them
       const runs = sim ? sim.threadRuns() : [];
@@ -1086,10 +1086,10 @@
         const f = (z - sim.zMin) / sim.dz - 0.5, i = Math.max(0, Math.min(sim.n - 1, Math.floor(f))), j = Math.min(sim.n - 1, i + 1), t = Math.max(0, Math.min(1, f - i));
         return arr[i] + (arr[j] - arr[i]) * t;
       };
-      const cutRuns = (line, inner) => {
+      const cutRuns = (line, inner, part) => {
         let out = line;
         for (const r of runs) {
-          if (r.inner !== inner) continue;
+          if (r.inner !== inner || r.z0 < part.z0 - 1e-6 || r.z1 > part.z1 + 1e-6) continue;
           const arr = inner ? sim.rIn : sim.rOut;
           const a = out.filter((p) => p[0] <= r.z0 + 1e-6), b = out.filter((p) => p[0] >= r.z1 - 1e-6);
           out = a.concat([[r.z0, rAt(arr, r.z0)], [r.z1, rAt(arr, r.z1), 'gap']], b);
@@ -1098,17 +1098,25 @@
       };
       // closed section loop (z, r): along outer then back along inner. A point marked 'gap'
       // ends a stretch that the helix covers (no surface between it and its neighbour).
+      // One closed loop per solid piece; all loops go into one list, pieces separated by a
+      // 'break' point (no surface across it).
       const loop = [];
-      const innerRev = cutRuns(inner, true).slice().reverse();
-      for (let k = 0; k < innerRev.length; k++) if (innerRev[k][2] === 'gap') innerRev[k] = [innerRev[k][0], innerRev[k][1], 'gapFrom']; // reversed: the gap starts here
-      for (const p of cutRuns(outer, false).concat(innerRev)) {
-        const q = [p[0], Math.max(0, p[1]), p[2]];
-        const last = loop[loop.length - 1];
-        if (!last || Math.abs(last[0] - q[0]) > 1e-5 || Math.abs(last[1] - q[1]) > 1e-5) loop.push(q);
-        else if (q[2]) last[2] = q[2];
+      for (const part of parts) {
+        const pl = [];
+        const innerRev = cutRuns(part.inner, true, part).slice().reverse();
+        for (let k = 0; k < innerRev.length; k++) if (innerRev[k][2] === 'gap') innerRev[k] = [innerRev[k][0], innerRev[k][1], 'gapFrom']; // reversed: the gap starts here
+        for (const p of cutRuns(part.outer, false, part).concat(innerRev)) {
+          const q = [p[0], Math.max(0, p[1]), p[2]];
+          const last = pl[pl.length - 1];
+          if (!last || Math.abs(last[0] - q[0]) > 1e-5 || Math.abs(last[1] - q[1]) > 1e-5) pl.push(q);
+          else if (q[2]) last[2] = q[2];
+        }
+        if (pl.length < 3) continue;
+        pl.push(pl[0].slice(0, 2));
+        if (loop.length) loop[loop.length - 1][2] = 'gapFrom'; // no surface between two pieces
+        for (const q of pl) loop.push(q);
       }
       if (loop.length < 3) return;
-      loop.push(loop[0].slice());
       // most updates during playback do not change the simplified profile: then nothing to do
       const key = loop.map((p) => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(';') + '|' + runs.map((r) => r.i0 + ':' + r.i1).join(',') + (runs.length ? '|' + sim.version : '');
       if (!force && key === this.latheKey && this.latheMesh) return;

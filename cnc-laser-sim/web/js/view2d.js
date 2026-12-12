@@ -524,16 +524,15 @@
     drawLatheProfile(ctx) {
       const sim = this.app.latheSim;
       const box = this.app.getStockBox();
-      let outer, inner;
-      if (sim) ({ outer, inner } = sim.outline());
+      let parts;
+      if (sim) parts = sim.parts();
       else {
         const ls = this.app.getLatheStock();
-        outer = [[box.min[0], box.max[1]], [box.max[0], box.max[1]]];
-        inner = [[box.min[0], (ls.bore || 0) / 2], [box.max[0], (ls.bore || 0) / 2]];
+        parts = [{ outer: [[box.min[0], box.max[1]], [box.max[0], box.max[1]]], inner: [[box.min[0], (ls.bore || 0) / 2], [box.max[0], (ls.bore || 0) / 2]] }];
       }
       const th = this.app.theme;
       const light = this.app.settings.theme === 'light';
-      for (const sgn of [1, -1]) {
+      for (const { outer, inner } of parts) for (const sgn of [1, -1]) {
         ctx.beginPath();
         outer.forEach((p, i) => { const sx = this.ox + p[0] * this.scale, sy = this.oy - sgn * p[1] * this.scale; i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
         for (let i = inner.length - 1; i >= 0; i--) { const p = inner[i]; ctx.lineTo(this.ox + p[0] * this.scale, this.oy - sgn * p[1] * this.scale); }
