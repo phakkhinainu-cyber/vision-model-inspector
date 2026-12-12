@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="description" content="จำลอง G-code สำหรับเครื่อง CNC และเลเซอร์ ดูได้ทั้ง 2D และ 3D ใช้งานออฟไลน์ได้">
+<title>CNC & Laser G-code Simulator</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon-192.png" alt=""><span>CNC &amp; Laser <b>Sim</b></span></div>
+  <div class="seg" id="modeSeg" role="tablist" aria-label="โหมดเครื่อง">
+    <button data-mode="cnc" class="on" title="เครื่องกัด CNC">⚙️ CNC</button>
+    <button data-mode="laser" title="เครื่องตัด/แกะเลเซอร์">🔥 เลเซอร์</button>
+  </div>
+  <nav class="actions">
+    <button id="btnNew" title="ไฟล์ใหม่">📄<span>ใหม่</span></button>
+    <button id="btnOpen" title="เปิดไฟล์ G-code หรือ SVG">📂<span>เปิด</span></button>
+    <button id="btnSave" title="บันทึก G-code">💾<span>บันทึก</span></button>
+    <button id="btnExamples" title="ตัวอย่าง">📚<span>ตัวอย่าง</span></button>
+    <button id="btnGen" title="สร้าง G-code จากรูปร่าง / SVG">✏️<span>สร้างโค้ด</span></button>
+    <button id="btnSettings" title="ตั้งค่า">🛠️<span>ตั้งค่า</span></button>
+    <button id="btnInstall" class="hidden" title="ติดตั้งเป็นแอป">⬇️<span>ติดตั้ง</span></button>
+  </nav>
+  <input type="file" id="fileInput" accept=".nc,.gcode,.gc,.ngc,.tap,.cnc,.txt,.nc1,.ncc,.svg" hidden>
+</header>
+
+<main id="main" data-panel="view">
+  <section class="side" id="side">
+    <div class="tabs" id="sideTabs">
+      <button data-tab="code" class="on">โค้ด</button>
+      <button data-tab="stats">ข้อมูลงาน</button>
+      <button data-tab="warn">ปัญหา <i id="warnCount">0</i></button>
+    </div>
+    <div class="tabpane on" data-pane="code">
+      <div class="editor" id="editor">
+        <div class="gutter" id="gutter"><div class="gutter-inner" id="gutterInner"></div></div>
+        <div class="ed-wrap">
+          <div class="hl" id="hlLine"></div>
+          <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="G-code"></textarea>
+        </div>
+      </div>
+      <div class="edbar"><span id="fileName">ไม่มีชื่อ.nc</span><label><input type="checkbox" id="optFollow" checked> เลื่อนตามบรรทัด</label></div>
+    </div>
+    <div class="tabpane" data-pane="stats"><dl class="stats" id="stats"></dl></div>
+    <div class="tabpane" data-pane="warn"><ul class="warns" id="warns"></ul></div>
+  </section>
+
+  <section class="viewer" id="viewer">
+    <div class="vbar">
+      <div class="seg small" id="viewSeg">
+        <button data-view="2d">2D</button>
+        <button data-view="3d" class="on">3D</button>
+        <button data-view="split">2D+3D</button>
+      </div>
+      <div class="vopts">
+        <label title="แสดงเส้นเดินเปล่า G0 / เส้นที่เลเซอร์ปิด"><input type="checkbox" id="optRapids" checked> เดินเปล่า</label>
+        <label title="วาดเส้นตามขนาดดอก/รอยตัดเลเซอร์ในมุม 2D"><input type="checkbox" id="optWidth"> ความกว้างรอยตัด</label>
+        <label class="cnc-only" title="จำลองการกัดเนื้อวัสดุในมุม 3D"><input type="checkbox" id="optSim" checked> จำลองเนื้อวัสดุ</label>
+        <label class="laser-only" title="แสดงผลเหมือนรอยไหม้บนไม้"><input type="checkbox" id="optBurn" checked> รอยไหม้</label>
+        <label title="แสดงเส้นทางเดินทูลในมุม 3D"><input type="checkbox" id="optPath" checked> เส้นทาง 3D</label>
+      </div>
+      <div class="seg small v3only" id="camSeg">
+        <button data-cam="iso" title="มุมเอียง">ISO</button>
+        <button data-cam="top" title="มองจากบน">บน</button>
+        <button data-cam="front" title="มองจากหน้า">หน้า</button>
+        <button data-cam="right" title="มองจากขวา">ขวา</button>
+      </div>
+      <button class="icon" id="btnFit" title="ซูมพอดี">⤢</button>
+      <button class="icon" id="btnShot" title="บันทึกภาพ PNG">📷</button>
+    </div>
+    <div class="views" id="views" data-view="3d">
+      <div class="v2d"><canvas id="c2d"></canvas><div class="cursorpos" id="cursorPos"></div></div>
+      <div class="v3d" id="v3d"></div>
+      <div class="dro" id="dro"></div>
+    </div>
+    <div class="player">
+      <button id="btnStart" title="กลับจุดเริ่ม">⏮</button>
+      <button id="btnStepBack" title="ถอยหนึ่งบรรทัด">◀</button>
+      <button id="btnPlay" class="play" title="เล่น/หยุด (Space)">▶</button>
+      <button id="btnStep" title="ไปหนึ่งบรรทัด">▶|</button>
+      <button id="btnEnd" title="ไปจุดจบ">⏭</button>
+      <input type="range" id="scrub" min="0" max="1000" value="1000" step="1" aria-label="ตำแหน่งเวลา">
+      <span class="time" id="timeLbl">0:00 / 0:00</span>
+      <select id="speedSel" title="ความเร็วการเล่น">
+        <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
+        <option value="10" selected>10×</option><option value="25">25×</option><option value="50">50×</option>
+        <option value="100">100×</option><option value="250">250×</option><option value="1000">1000×</option>
+      </select>
+    </div>
+  </section>
+</main>
+
+<nav class="mobnav" id="mobnav">
+  <button data-panel="code">📝<span>โค้ด</span></button>
+  <button data-panel="view" class="on">🧊<span>มุมมอง</span></button>
+  <button data-panel="info">📊<span>ข้อมูล</span></button>
+</nav>
+
+<!-- Settings -->
+<dialog id="dlgSettings">
+  <form method="dialog" class="dlg" novalidate>
+    <h2>ตั้งค่า</h2>
+    <div class="grid">
+      <fieldset>
+        <legend>ทั่วไป</legend>
+        <label>ธีม <select name="theme"><option value="dark">มืด</option><option value="light">สว่าง</option></select></label>
+        <label>ความเร็ววิ่งเร็ว G0 (mm/min) <input type="number" name="rapidRate" min="1" step="100"></label>
+        <label>ฟีดเริ่มต้นถ้าไม่มี F (mm/min) <input type="number" name="defaultFeed" min="1" step="10"></label>
+        <label>ตำแหน่ง Home Z สำหรับ G28 (mm) <input type="number" name="homeZ" step="1"></label>
+      </fieldset>
+      <fieldset>
+        <legend>ชิ้นงาน / แผ่นวัสดุ</legend>
+        <label class="chk"><input type="checkbox" name="stockAuto"> คำนวณขนาดอัตโนมัติจากโค้ด</label>
+        <label>มุมซ้ายล่าง X (mm) <input type="number" name="stockX" step="0.1"></label>
+        <label>มุมซ้ายล่าง Y (mm) <input type="number" name="stockY" step="0.1"></label>
+        <label>กว้าง X (mm) <input type="number" name="stockW" min="0.1" step="0.1"></label>
+        <label>ยาว Y (mm) <input type="number" name="stockH" min="0.1" step="0.1"></label>
+        <label class="cnc-only">ความหนาชิ้นงาน (mm) – ผิวบนที่ Z0 <input type="number" name="stockT" min="0.1" step="0.1"></label>
+        <label class="laser-only">ความหนาแผ่น (mm) – ผิวบนที่ Z0 <input type="number" name="sheetT" min="0.1" step="0.1"></label>
+        <label>วัสดุ <select name="material"><option value="wood">ไม้</option><option value="aluminum">อะลูมิเนียม</option><option value="acrylic">อะคริลิก</option><option value="foam">โฟม/พลาสติก</option></select></label>
+        <label class="chk"><input type="checkbox" name="showStock"> แสดงชิ้นงานใน 3D</label>
+      </fieldset>
+      <fieldset class="cnc-only">
+        <legend>ดอกกัด (CNC)</legend>
+        <label>เส้นผ่านศูนย์กลาง (mm) <input type="number" name="toolDia" min="0.05" step="0.1"></label>
+        <label>ชนิดดอก <select name="toolType"><option value="flat">เอ็นมิลหัวตัด</option><option value="ball">หัวบอล</option><option value="vbit">V-bit (แกะ)</option></select></label>
+        <label>มุม V-bit (องศา) <input type="number" name="vAngle" min="10" max="170" step="5"></label>
+        <label>ความละเอียดจำลองเนื้อวัสดุ (ช่อง) <input type="number" name="simRes" min="40" max="600" step="10"></label>
+      </fieldset>
+      <fieldset class="laser-only">
+        <legend>เลเซอร์</legend>
+        <label>ค่า S สูงสุด (= 100%) <select name="laserMaxS"><option value="1000">1000 (GRBL ค่าเริ่มต้น)</option><option value="255">255 (Marlin / บางรุ่น)</option><option value="100">100</option><option value="10000">10000</option></select></label>
+        <label>ความกว้างรอยตัด kerf (mm) <input type="number" name="kerf" min="0.01" step="0.01"></label>
+        <label>กำลังเลเซอร์ (วัตต์) – ใช้แสดงผล <input type="number" name="laserWatt" min="1" step="1"></label>
+      </fieldset>
+    </div>
+    <div class="dlg-btns"><button value="cancel" class="ghost">ยกเลิก</button><button value="ok" class="primary">ตกลง</button></div>
+  </form>
+</dialog>
+
+<!-- Examples -->
+<dialog id="dlgExamples">
+  <form method="dialog" class="dlg" novalidate>
+    <h2>ตัวอย่างโปรแกรม</h2>
+    <h3>⚙️ CNC</h3><div class="exlist" id="exCnc"></div>
+    <h3>🔥 เลเซอร์</h3><div class="exlist" id="exLaser"></div>
+    <div class="dlg-btns"><button value="cancel" class="ghost">ปิด</button></div>
+  </form>
+</dialog>
+
+<!-- Generator -->
+<dialog id="dlgGen">
+  <form method="dialog" class="dlg" novalidate id="genForm">
+    <h2>สร้าง G-code <small id="genModeLbl"></small></h2>
+    <div class="grid">
+      <fieldset>
+        <legend>รูปร่าง</legend>
+        <label>แบบ <select name="shape">
+          <option value="rect">สี่เหลี่ยม</option><option value="circle">วงกลม</option>
+          <option value="polygon">หลายเหลี่ยม</option><option value="star">ดาว</option>
+          <option value="heart">หัวใจ</option><option value="gear">เฟือง</option>
+          <option value="svg">นำเข้าไฟล์ SVG</option></select></label>
+        <label data-show="rect">กว้าง (mm) <input type="number" name="w" value="60" min="0.1" step="0.1"></label>
+        <label data-show="rect">สูง (mm) <input type="number" name="h" value="40" min="0.1" step="0.1"></label>
+        <label data-show="rect">รัศมีมุม (mm) <input type="number" name="r" value="4" min="0" step="0.1"></label>
+        <label data-show="circle polygon star heart gear">ขนาด/เส้นผ่านศูนย์กลาง (mm) <input type="number" name="d" value="50" min="0.1" step="0.1"></label>
+        <label data-show="polygon">จำนวนด้าน <input type="number" name="sides" value="6" min="3" max="100"></label>
+        <label data-show="star">จำนวนแฉก <input type="number" name="points" value="5" min="3" max="50"></label>
+        <label data-show="gear">จำนวนฟัน <input type="number" name="teeth" value="16" min="4" max="200"></label>
+        <label data-show="svg">ไฟล์ SVG <input type="file" name="svgFile" accept=".svg,image/svg+xml"></label>
+        <label data-show="svg">ปรับความกว้างเป็น (mm, 0 = ขนาดเดิม) <input type="number" name="svgW" value="0" min="0" step="1"></label>
+        <label>จุดเริ่ม X (mm) <input type="number" name="ox" value="0" step="0.1"></label>
+        <label>จุดเริ่ม Y (mm) <input type="number" name="oy" value="0" step="0.1"></label>
+        <p class="hint" id="svgInfo" data-show="svg"></p>
+      </fieldset>
+      <fieldset class="laser-only">
+        <legend>งานเลเซอร์</legend>
+        <label>งาน <select name="lop"><option value="cut">ตัดตามเส้น</option><option value="fill">แกะเติมพื้นที่</option><option value="both">แกะ + ตัด</option><option value="line">แกะตามเส้น (กำลังต่ำ)</option></select></label>
+        <label>กำลังตัด (%) <input type="number" name="power" value="100" min="0" max="100"></label>
+        <label>ความเร็วตัด F (mm/min) <input type="number" name="speed" value="400" min="1"></label>
+        <label>จำนวนรอบ <input type="number" name="passes" value="2" min="1" max="50"></label>
+        <label>ลด Z ต่อรอบ (mm, 0 = ไม่ลด) <input type="number" name="zStep" value="0" min="0" step="0.1"></label>
+        <label>กำลังแกะ (%) <input type="number" name="fillPower" value="35" min="0" max="100"></label>
+        <label>ความเร็วแกะ F (mm/min) <input type="number" name="fillSpeed" value="3000" min="1"></label>
+        <label>ระยะห่างเส้นแกะ (mm) <input type="number" name="interval" value="0.2" min="0.02" step="0.01"></label>
+        <label>มุมเส้นแกะ (องศา) <input type="number" name="angle" value="0" step="5"></label>
+        <label>โหมดกำลัง <select name="dyn"><option value="1">M4 ปรับตามความเร็ว (แนะนำ)</option><option value="0">M3 คงที่</option></select></label>
+        <label class="chk"><input type="checkbox" name="air" checked> ลมช่วยตัด (M8)</label>
+        <label class="chk"><input type="checkbox" name="kerfComp"> ชดเชย kerf (ขยายเส้นออกครึ่งรอยตัด)</label>
+      </fieldset>
+      <fieldset class="cnc-only">
+        <legend>งานกัด CNC</legend>
+        <label>งาน <select name="cop"><option value="outside">ตัดรอบนอก (ชดเชยรัศมีดอก)</option><option value="inside">ตัดรอบใน</option><option value="on">ตามเส้น</option><option value="pocket">กัดช่อง (pocket)</option></select></label>
+        <label>ความลึก (mm) <input type="number" name="depth" value="6" min="0.01" step="0.1"></label>
+        <label>ลงทีละ (mm) <input type="number" name="stepDown" value="2" min="0.01" step="0.1"></label>
+        <label>ฟีด F (mm/min) <input type="number" name="feed" value="1000" min="1"></label>
+        <label>ฟีดเจาะลง (mm/min) <input type="number" name="plunge" value="300" min="1"></label>
+        <label>รอบสปินเดิล S (rpm) <input type="number" name="rpm" value="12000" min="0"></label>
+        <label>ระยะยกปลอดภัย Z (mm) <input type="number" name="safeZ" value="5" step="0.5"></label>
+        <label>ระยะเหลื่อมกัดช่อง (% ของดอก) <input type="number" name="stepover" value="40" min="5" max="100"></label>
+        <label class="chk"><input type="checkbox" name="tabs"> เว้นแท็บยึดชิ้นงาน</label>
+      </fieldset>
+    </div>
+    <div class="dlg-btns">
+      <button value="cancel" class="ghost">ยกเลิก</button>
+      <button value="append" class="ghost" id="genAppend">ต่อท้ายโค้ดเดิม</button>
+      <button value="ok" class="primary">สร้างโค้ด</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/three.min.js"></script>
+<script src="js/gcode.js"></script>
+<script src="js/heightmap.js"></script>
+<script src="js/view2d.js"></script>
+<script src="js/view3d.js"></script>
+<script src="js/generator.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

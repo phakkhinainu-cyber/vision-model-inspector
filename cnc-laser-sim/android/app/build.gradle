@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+
+// The web app in ../../web is the single source: it is copied into the APK assets at build time.
+def webSrc = file("${rootDir}/../web")
+def webOut = layout.buildDirectory.dir("webassets")
+tasks.register('syncWeb', Sync) {
+    from(webSrc) { exclude 'sw.js' }
+    into(webOut.map { it.dir('www') })
+}
+
+android {
+    namespace 'com.cnclaser.sim'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.cnclaser.sim'
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+    sourceSets {
+        main { assets.srcDirs = [webOut] }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+preBuild.dependsOn 'syncWeb'

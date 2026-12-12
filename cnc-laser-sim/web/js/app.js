@@ -1,0 +1,693 @@
+/* App controller: editor, parsing, playback, settings, files, generator. */
+(function () {
+  'use strict';
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const STORE = 'cnclaser.v1.';
+  const isAndroid = !!window.AndroidBridge;
+
+  const DEFAULTS = {
+    mode: 'cnc', theme: 'dark',
+    rapidRate: 3000, defaultFeed: 500, homeZ: 50,
+    stockAuto: true, stockX: 0, stockY: 0, stockW: 100, stockH: 80, stockT: 12,
+    material: 'wood', showStock: true,
+    toolDia: 6, toolType: 'flat', vAngle: 90, simRes: 280,
+    laserMaxS: 1000, kerf: 0.15, laserWatt: 10, sheetT: 3,
+    view: '3d', rapids: true, width: false, simulate: true, burnPreview: true, path3d: true,
+    speed: 10, follow: true
+  };
+
+  const THEMES = {
+    dark: {
+      bg2d: '#0d1526', gridMinor: 'rgba(148,163,184,0.07)', gridMajor: 'rgba(148,163,184,0.18)', gridText: 'rgba(148,163,184,0.7)',
+      stock: 'rgba(199,167,122,0.14)', sheet: 'rgba(148,163,184,0.12)', stockEdge: 'rgba(199,167,122,0.6)',
+      rapid: 'rgba(245,158,11,0.35)', rapidDone: 'rgba(245,158,11,0.8)', bg3d: 0x0d1526, grid3d: 0x334155
+    },
+    light: {
+      bg2d: '#f8fafc', gridMinor: 'rgba(15,23,42,0.05)', gridMajor: 'rgba(15,23,42,0.13)', gridText: 'rgba(15,23,42,0.55)',
+      stock: 'rgba(180,140,90,0.16)', sheet: 'rgba(100,116,139,0.12)', stockEdge: 'rgba(150,110,60,0.7)',
+      rapid: 'rgba(217,119,6,0.35)', rapidDone: 'rgba(217,119,6,0.85)', bg3d: 0xf1f5f9, grid3d: 0xcbd5e1
+    }
+  };
+
+  const app = {
+    settings: Object.assign({}, DEFAULTS),
+    result: null,
+    t: 0, playing: false,
+    heightmap: null,
+    fileName: 'ไม่มีชื่อ.nc',
+    theme: THEMES.dark
+  };
+  window.SimApp = app;
+
+  // ---------- persistence ----------
+  function load(key, def) { try { const v = localStorage.getItem(STORE + key); return v === null ? def : JSON.parse(v); } catch (e) { return def; } }
+  function save(key, v) { try { localStorage.setItem(STORE + key, JSON.stringify(v)); } catch (e) { /* quota */ } }
+  Object.assign(app.settings, load('settings', {}));
+
+  // ---------- toast ----------
+  let toastTimer;
+  function toast(msg, ms) {
+    const el = $('#toast');
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), ms || 2200);
+  }
+  app.toast = toast;
+
+  // ---------- stock box ----------
+  app.getStockBox = function () {
+    const s = app.settings;
+    if (!s.stockAuto || !app.result || !app.result.moves.length) {
+      const tk = s.mode === 'laser' ? s.sheetT : s.stockT;
+      return { min: [s.stockX, s.stockY, -tk], max: [s.stockX + s.stockW, s.stockY + s.stockH, 0] };
+    }
+    if (app._autoBox) return app._autoBox;
+    const laser = s.mode === 'laser';
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, minZ = 0;
+    for (const m of app.result.moves) {
+      const use = laser ? m.laser : (!m.rapid && (m.z0 < 1e-3 || m.z1 < 1e-3));
+      if (!use) continue;
+      minX = Math.min(minX, m.x0, m.x1); maxX = Math.max(maxX, m.x0, m.x1);
+      minY = Math.min(minY, m.y0, m.y1); maxY = Math.max(maxY, m.y0, m.y1);
+      minZ = Math.min(minZ, m.z0, m.z1);
+    }
+    if (!isFinite(minX)) {
+      const b = app.result.stats.bounds;
+      minX = b.min[0]; minY = b.min[1]; maxX = b.max[0]; maxY = b.max[1];
+    }
+    const margin = laser ? 3 : s.toolDia / 2 + 3;
+    const thick = laser ? s.sheetT : Math.max(s.stockT, -minZ);
+    app._autoBox = {
+      min: [minX - margin, minY - margin, -Math.max(0.1, thick)],
+      max: [maxX + margin, maxY + margin, 0]
+    };
+    return app._autoBox;
+  };
+
+  // ---------- editor ----------
+  const ta = $('#code'), gutter = $('#gutterInner'), hl = $('#hlLine');
+  const LH = 20;
+  let lineCount = 1, errLines = new Set(), curLine = -1;
+
+  function renderGutter() {
+    const top = ta.scrollTop, h = ta.clientHeight;
+    const first = Math.max(0, Math.floor(top / LH) - 2);
+    const last = Math.min(lineCount, Math.ceil((top + h) / LH) + 2);
+    let html = '';
+    for (let i = first; i < last; i++) {
+      const n = i + 1;
+      const cls = errLines.has(n) ? ' class="err"' : (n === curLine ? ' class="cur"' : '');
+      html += '<div' + cls + '>' + n + '</div>';
+    }
+    gutter.innerHTML = html;
+    gutter.style.transform = 'translateY(' + (first * LH - top) + 'px)';
+    if (curLine > 0) {
+      hl.style.display = 'block';
+      hl.style.top = ((curLine - 1) * LH - top) + 'px';
+    } else hl.style.display = 'none';
+  }
+  ta.addEventListener('scroll', renderGutter);
+  let parseTimer;
+  ta.addEventListener('input', () => {
+    lineCount = ta.value.split('\n').length;
+    renderGutter();
+    clearTimeout(parseTimer);
+    parseTimer = setTimeout(() => { reparse(false); save('code', ta.value.length < 3e6 ? ta.value : ''); }, 450);
+  });
+  function caretLine() {
+    return ta.value.slice(0, ta.selectionStart).split('\n').length;
+  }
+  ta.addEventListener('click', () => seekToLine(caretLine()));
+  ta.addEventListener('keyup', (e) => { if (e.key.startsWith('Arrow') || e.key === 'PageUp' || e.key === 'PageDown') seekToLine(caretLine()); });
+
+  function setCode(text, name, fit) {
+    ta.value = text;
+    lineCount = text.split('\n').length;
+    ta.scrollTop = 0;
+    if (name) { app.fileName = name; $('#fileName').textContent = name; save('fileName', name); }
+    save('code', text.length < 3e6 ? text : '');
+    reparse(fit !== false, true);
+  }
+
+  function scrollToLine(n) {
+    const y = (n - 1) * LH;
+    if (y < ta.scrollTop + LH || y > ta.scrollTop + ta.clientHeight - LH * 2) {
+      ta.scrollTop = Math.max(0, y - ta.clientHeight / 3);
+    }
+  }
+
+  // ---------- parsing ----------
+  function reparse(fit, toEnd) {
+    const s = app.settings;
+    const atEnd = !app.result || app.t >= app.result.totalTime - 1e-6;
+    const r = GCode.parse(ta.value, {
+      rapidRate: s.rapidRate, defaultFeed: s.defaultFeed, laserMaxS: s.laserMaxS,
+      homeZ: s.homeZ, mode: s.mode
+    });
+    app.result = r;
+    app._autoBox = null;
+    errLines = new Set(r.warnings.map((w) => w.line));
+    renderWarnings();
+    rebuildSim();
+    view2d.setResult(r, fit);
+    view3d.setResult(r);
+    if (fit) { view3d.fit(); }
+    if (toEnd || atEnd) app.t = r.totalTime; else app.t = Math.min(app.t, r.totalTime);
+    renderStats();
+    renderGutter();
+    frame(true);
+  }
+
+  function rebuildSim() {
+    const s = app.settings;
+    if (s.mode === 'cnc' && s.simulate && app.result && app.result.moves.length) {
+      app.heightmap = new Heightmap(app.getStockBox(), s.simRes, { dia: s.toolDia, type: s.toolType, angle: s.vAngle });
+    } else app.heightmap = null;
+    view3d.buildStock();
+  }
+
+  // ---------- stats / warnings ----------
+  const fmt = (v, d) => (isFinite(v) ? (+v).toFixed(d === undefined ? 1 : d) : '-');
+  function renderStats() {
+    const r = app.result; if (!r) return;
+    const st = r.stats, s = app.settings;
+    const laser = s.mode === 'laser';
+    const b = st.bounds, cb = st.cutBounds;
+    const row = (k, v) => '<dt>' + k + '</dt><dd>' + v + '</dd>';
+    let h = '<div class="sec">เวลา & ระยะทาง</div>';
+    h += row('เวลาโดยประมาณ', GCode.formatTime(st.totalTime));
+    h += row('ระยะงาน (ตัด/กัด)', fmt(st.cutDist) + ' mm');
+    h += row('ระยะเดินเปล่า G0', fmt(st.rapidDist) + ' mm');
+    if (laser) {
+      h += row('ระยะที่เลเซอร์ยิง', fmt(st.laserDist) + ' mm');
+      h += row('เวลาที่เลเซอร์เปิด', GCode.formatTime(st.laserTime));
+      h += row('S สูงสุด', st.maxS + ' (' + fmt(st.maxS / s.laserMaxS * 100, 0) + '%)');
+      h += row('พลังงานโดยประมาณ', fmt(st.laserTime * s.laserWatt * (st.maxS / s.laserMaxS || 0) / 3600, 2) + ' Wh');
+    }
+    if (st.dwell) h += row('หน่วงเวลา', fmt(st.dwell) + ' s');
+    h += '<div class="sec">ขอบเขต</div>';
+    h += row('X', fmt(b.min[0], 2) + ' → ' + fmt(b.max[0], 2));
+    h += row('Y', fmt(b.min[1], 2) + ' → ' + fmt(b.max[1], 2));
+    h += row('Z', fmt(b.min[2], 2) + ' → ' + fmt(b.max[2], 2));
+    h += row('ขนาดงาน', fmt(cb.max[0] - cb.min[0]) + ' × ' + fmt(cb.max[1] - cb.min[1]) + ' mm');
+    if (!laser) h += row('ความลึกสูงสุด', fmt(Math.min(0, cb.min[2]), 2) + ' mm');
+    const sb = app.getStockBox();
+    h += row(laser ? 'แผ่นวัสดุ' : 'ชิ้นงาน', fmt(sb.max[0] - sb.min[0]) + ' × ' + fmt(sb.max[1] - sb.min[1]) + ' × ' + fmt(sb.max[2] - sb.min[2]) + ' mm');
+    h += '<div class="sec">โปรแกรม</div>';
+    h += row('จำนวนบรรทัด', st.lines.toLocaleString());
+    h += row('การเคลื่อนที่', st.moves.toLocaleString());
+    h += row('อาร์ค G2/G3', st.arcs.toLocaleString());
+    h += row('ฟีด', fmt(st.minF, 0) + ' – ' + fmt(st.maxF, 0) + ' mm/min');
+    h += row('หน่วยในไฟล์', st.units === 'inch' ? 'นิ้ว (แปลงเป็น mm)' : 'mm');
+    if (st.tools.length) h += row('ทูลที่ใช้', st.tools.map((t) => 'T' + t).join(', '));
+    if (st.pauses) h += row('จุดหยุด M0/M1', st.pauses);
+    if (app.heightmap) {
+      h += '<div class="sec">จำลองเนื้อวัสดุ</div>';
+      h += row('เนื้อวัสดุที่ถูกกัด', '<span id="volOut">-</span>');
+    }
+    $('#stats').innerHTML = h;
+  }
+  function renderWarnings() {
+    const w = app.result.warnings;
+    const c = $('#warnCount');
+    c.textContent = w.length; c.classList.toggle('has', w.length > 0);
+    $('#warns').innerHTML = w.length ? w.slice(0, 500).map((x) => '<li data-line="' + x.line + '"><b>บรรทัด ' + x.line + '</b>' + escapeHtml(x.msg) + '</li>').join('')
+      : '<li class="none">✔ ไม่พบปัญหา</li>';
+  }
+  $('#warns').addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-line]'); if (!li) return;
+    const n = +li.dataset.line;
+    selectTab('code'); if (isNarrow()) setPanel('code');
+    gotoLineInEditor(n); seekToLine(n);
+  });
+  function gotoLineInEditor(n) {
+    const lines = ta.value.split('\n');
+    let pos = 0; for (let i = 0; i < n - 1 && i < lines.length; i++) pos += lines[i].length + 1;
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(pos, pos + (lines[n - 1] || '').length);
+    scrollToLine(n);
+  }
+  function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  // ---------- views ----------
+  const view2d = new View2D($('#c2d'), app);
+  const view3d = new View3D($('#v3d'), app);
+  app.view2d = view2d; app.view3d = view3d;
+  app.onCursor2D = (p) => { $('#cursorPos').textContent = 'X ' + p[0].toFixed(2) + '  Y ' + p[1].toFixed(2); };
+
+  function setView(v) {
+    app.settings.view = v;
+    $('#views').dataset.view = v;
+    $$('#viewSeg button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+    $('#camSeg').classList.toggle('hidden', v === '2d');
+    persistSettings();
+    requestAnimationFrame(() => { onResize(); frame(true); });
+  }
+  $('#viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
+  $('#camSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { view3d.view(b.dataset.cam); frame(true); } });
+  $('#btnFit').addEventListener('click', () => { view2d.fit(); view3d.fit(); frame(true); });
+  $('#btnShot').addEventListener('click', () => {
+    const v = app.settings.view === '2d' ? view2d : view3d;
+    const url = (app.settings.view === '2d' || !view3d.ok) ? view2d.toPNG() : v.toPNG();
+    const base = app.fileName.replace(/\.[^.]+$/, '');
+    downloadDataUrl(url, base + '-' + (app.settings.view === '2d' ? '2d' : '3d') + '.png');
+  });
+
+  // options
+  function bindOpt(id, key, fn) {
+    const el = $(id);
+    el.checked = !!app.settings[key];
+    el.addEventListener('change', () => { app.settings[key] = el.checked; persistSettings(); fn && fn(); frame(true); });
+  }
+  bindOpt('#optRapids', 'rapids', () => { view2d.showRapids = view3d.showRapids = app.settings.rapids; view2d.invalidate(); if (app.result) view3d.setResult(app.result); });
+  bindOpt('#optWidth', 'width', () => { view2d.showToolWidth = app.settings.width; view2d.invalidate(); });
+  bindOpt('#optSim', 'simulate', () => { rebuildSim(); renderStats(); });
+  bindOpt('#optBurn', 'burnPreview', () => { applyTheme(); view2d.invalidate(); view3d.buildStock(); });
+  bindOpt('#optPath', 'path3d', () => view3d.setPathVisible(app.settings.path3d));
+  bindOpt('#optFollow', 'follow');
+  view2d.showRapids = view3d.showRapids = app.settings.rapids;
+  view2d.showToolWidth = app.settings.width;
+
+  // ---------- mode / theme ----------
+  function applyTheme() {
+    const s = app.settings;
+    document.body.classList.toggle('light', s.theme === 'light');
+    document.body.classList.toggle('laser', s.mode === 'laser');
+    app.theme = Object.assign({}, THEMES[s.theme] || THEMES.dark);
+    if (s.mode === 'laser' && s.burnPreview) app.theme.sheet = s.theme === 'light' ? 'rgba(214,180,138,0.75)' : 'rgba(214,180,138,0.55)';
+    document.querySelector('meta[name=theme-color]').content = s.theme === 'light' ? '#ffffff' : '#0f172a';
+  }
+  function setMode(mode, silent) {
+    app.settings.mode = mode;
+    $$('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+    applyTheme();
+    persistSettings();
+    if (!silent) { reparse(false); view3d.buildTool(); toast(mode === 'laser' ? 'โหมดเลเซอร์: M3/M4 + S = กำลังเลเซอร์' : 'โหมด CNC: จำลองดอกกัดและเนื้อวัสดุ'); }
+  }
+  $('#modeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.mode !== app.settings.mode) setMode(b.dataset.mode); });
+
+  function persistSettings() { save('settings', app.settings); }
+
+  // ---------- playback ----------
+  const scrub = $('#scrub');
+  const speedSel = $('#speedSel');
+  speedSel.value = String(app.settings.speed);
+  speedSel.addEventListener('change', () => { app.settings.speed = +speedSel.value; persistSettings(); });
+  function setPlaying(p) {
+    app.playing = p;
+    $('#btnPlay').textContent = p ? '❚❚' : '▶';
+    if (p) { last = performance.now(); kick(); }
+  }
+  $('#btnPlay').addEventListener('click', togglePlay);
+  function togglePlay() {
+    if (!app.result || !app.result.moves.length) return;
+    if (!app.playing && app.t >= app.result.totalTime - 1e-6) app.t = 0;
+    setPlaying(!app.playing);
+  }
+  $('#btnStart').addEventListener('click', () => { app.t = 0; setPlaying(false); frame(true); });
+  $('#btnEnd').addEventListener('click', () => { if (app.result) app.t = app.result.totalTime; setPlaying(false); frame(true); });
+  $('#btnStep').addEventListener('click', () => stepLine(1));
+  $('#btnStepBack').addEventListener('click', () => stepLine(-1));
+  scrub.addEventListener('input', () => {
+    if (!app.result) return;
+    app.t = (+scrub.value / 1000) * app.result.totalTime;
+    frame(true);
+  });
+
+  function stepLine(dir) {
+    const r = app.result; if (!r || !r.moves.length) return;
+    setPlaying(false);
+    const pos = GCode.positionAtTime(r.moves, app.t);
+    let i = pos.i;
+    const line = r.moves[i].line;
+    if (dir > 0) {
+      if (pos.f < 1 - 1e-9 && r.moves[i].dur > 0) { while (i + 1 < r.moves.length && r.moves[i + 1].line === line) i++; app.t = r.moves[i].t0 + r.moves[i].dur; }
+      else { i++; if (i >= r.moves.length) return; const ln = r.moves[i].line; while (i + 1 < r.moves.length && r.moves[i + 1].line === ln) i++; app.t = r.moves[i].t0 + r.moves[i].dur; }
+    } else {
+      while (i > 0 && r.moves[i].line === line) i--;
+      if (i === 0 && r.moves[0].line === line) app.t = 0;
+      else { app.t = r.moves[i].t0 + r.moves[i].dur; }
+    }
+    frame(true);
+  }
+  function seekToLine(n) {
+    const r = app.result; if (!r || !r.moves.length) return;
+    let idx = -1;
+    for (let k = n; k < r.lineToMove.length && k < n + 2000; k++) { if (r.lineToMove[k] >= 0) { idx = r.lineToMove[k]; break; } }
+    if (idx < 0) return;
+    let j = idx; const ln = r.moves[idx].line;
+    while (j + 1 < r.moves.length && r.moves[j + 1].line === ln) j++;
+    app.t = r.moves[j].t0 + r.moves[j].dur;
+    setPlaying(false);
+    frame(true, true);
+  }
+
+  let last = performance.now();
+  let lastHmUpdate = 0;
+  let rafPending = false;
+  function kick() { if (!rafPending) { rafPending = true; requestAnimationFrame(loop); } }
+  function loop(now) {
+    rafPending = false;
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (app.playing && app.result) {
+      app.t += dt * app.settings.speed;
+      if (app.t >= app.result.totalTime) { app.t = app.result.totalTime; setPlaying(false); }
+    }
+    frame(false);
+    if (app.playing || app.needCarve) kick();
+  }
+
+  function frame(force, noScroll) {
+    const r = app.result;
+    if (!r) return;
+    const pos = r.moves.length ? GCode.positionAtTime(r.moves, app.t) : { i: -1, x: 0, y: 0, z: 0, f: 1 };
+    const atEnd = app.t >= r.totalTime - 1e-9;
+    if (atEnd && pos.i >= 0) pos.i = r.moves.length - 1, pos.f = 1;
+    const doneIdx = atEnd ? r.moves.length : pos.i;
+    // heightmap carving (budgeted)
+    if (app.heightmap) {
+      const finished = app.heightmap.carveTo(r.moves, doneIdx, atEnd ? null : pos, 14);
+      app.needCarve = !finished;
+      const now = performance.now();
+      if (finished || now - lastHmUpdate > 120) { view3d.updateHeightmapMesh(); lastHmUpdate = now; }
+      if (!finished) kick();
+      if (finished) { const v = $('#volOut'); if (v) v.textContent = (app.heightmap.volumeRemoved() / 1000).toFixed(2) + ' cm³'; }
+    } else app.needCarve = false;
+    const vis2 = app.settings.view !== '3d', vis3 = app.settings.view !== '2d';
+    const drawPos = Object.assign({}, pos, { i: atEnd ? r.moves.length : pos.i });
+    if (vis2) view2d.draw(atEnd ? Object.assign({}, pos, { i: r.moves.length, f: 0 }) : drawPos);
+    if (vis3) { view3d.update(atEnd ? Object.assign({}, pos, { i: r.moves.length - 1, f: 1 }) : pos); if (atEnd) view3d.done && view3d.done.geometry.setDrawRange(0, r.moves.length * 2); view3d.render(); }
+    // UI
+    scrub.value = r.totalTime > 0 ? Math.round(app.t / r.totalTime * 1000) : 1000;
+    $('#timeLbl').textContent = GCode.formatTime(app.t) + ' / ' + GCode.formatTime(r.totalTime);
+    const m = pos.i >= 0 ? r.moves[pos.i] : null;
+    renderDRO(pos, m);
+    const ln = m ? m.line : -1;
+    if (ln !== curLine) {
+      curLine = ln;
+      if (app.settings.follow && !noScroll && ln > 0 && (app.playing || force)) scrollToLine(ln);
+      renderGutter();
+    }
+  }
+  app.frame = frame;
+
+  function renderDRO(pos, m) {
+    const s = app.settings;
+    const laser = s.mode === 'laser';
+    let state = 'idle', label = 'หยุด';
+    if (m) {
+      if (m.dwell) { state = 'idle'; label = 'หน่วงเวลา'; }
+      else if (m.rapid) { state = 'rapid'; label = 'G0 เดินเปล่า'; }
+      else if (laser) { state = m.laser ? 'laser' : 'idle'; label = m.laser ? 'เลเซอร์เปิด ' + Math.round(m.power * 100) + '%' : 'เลเซอร์ปิด (G1)'; }
+      else { state = 'cut'; label = m.arc ? 'G2/G3 อาร์ค' : 'G1 กัดงาน'; }
+    }
+    const d = (v) => (v >= 0 ? ' ' : '') + v.toFixed(3);
+    $('#dro').innerHTML =
+      '<span class="st ' + state + '">' + label + '</span>' +
+      '<b>X</b><span>' + d(pos.x) + '</span>' +
+      '<b>Y</b><span>' + d(pos.y) + '</span>' +
+      '<b>Z</b><span>' + d(pos.z) + '</span>' +
+      '<b>F</b><span>' + (m && !m.rapid ? Math.round(m.feed) : '-') + '</span>' +
+      '<b>S</b><span>' + (m ? m.s : 0) + (m && m.spindle !== 5 ? (m.spindle === 4 ? ' M4' : ' M3') : ' M5') + '</span>' +
+      '<b>บรรทัด</b><span>' + (m ? m.line : '-') + '</span>';
+  }
+
+  // ---------- resize ----------
+  function onResize() { view2d.resize(); view3d.resize(); renderGutter(); frame(true); }
+  window.addEventListener('resize', () => { clearTimeout(onResize.t); onResize.t = setTimeout(onResize, 80); });
+  if (window.ResizeObserver) new ResizeObserver(() => { clearTimeout(onResize.t); onResize.t = setTimeout(onResize, 50); }).observe($('#views'));
+
+  // ---------- side tabs / mobile panels ----------
+  function selectTab(name) {
+    $$('#sideTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+    $$('.tabpane').forEach((p) => p.classList.toggle('on', p.dataset.pane === name));
+    if (name === 'code') requestAnimationFrame(renderGutter);
+  }
+  $('#sideTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) selectTab(b.dataset.tab); });
+  const isNarrow = () => window.matchMedia('(max-width: 860px)').matches;
+  function setPanel(p) {
+    $('#main').dataset.panel = p;
+    $$('#mobnav button').forEach((b) => b.classList.toggle('on', b.dataset.panel === p));
+    if (p === 'code') selectTab('code');
+    if (p === 'info') selectTab('stats');
+    if (p === 'view') requestAnimationFrame(onResize);
+  }
+  $('#mobnav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setPanel(b.dataset.panel); });
+
+  // ---------- files ----------
+  const fileInput = $('#fileInput');
+  $('#btnOpen').addEventListener('click', () => { fileInput.value = ''; fileInput.click(); });
+  fileInput.addEventListener('change', () => { const f = fileInput.files[0]; if (f) openFile(f); });
+  function openFile(f) {
+    const rd = new FileReader();
+    rd.onload = () => {
+      const text = String(rd.result);
+      if (/\.svg$/i.test(f.name) || /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg/i.test(text.slice(0, 2000))) {
+        pendingSvg = { name: f.name, text };
+        openGenerator('svg');
+        return;
+      }
+      setCode(text, f.name);
+      setPlaying(false);
+      toast('เปิดไฟล์ ' + f.name + ' (' + app.result.stats.lines.toLocaleString() + ' บรรทัด)');
+    };
+    rd.onerror = () => toast('อ่านไฟล์ไม่สำเร็จ');
+    rd.readAsText(f);
+  }
+  // drag & drop
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; document.body.classList.add('dropzone'); });
+  window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dropzone'); } });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault(); dragDepth = 0; document.body.classList.remove('dropzone');
+    const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f) openFile(f);
+  });
+
+  function downloadText(text, name, mime) {
+    if (isAndroid && window.AndroidBridge.saveFile) { window.AndroidBridge.saveFile(name, text, mime || 'text/plain'); return; }
+    const blob = new Blob([text], { type: mime || 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  function downloadDataUrl(url, name) {
+    if (isAndroid && window.AndroidBridge.saveBase64) { window.AndroidBridge.saveBase64(name, url.split(',')[1], 'image/png'); return; }
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  $('#btnSave').addEventListener('click', () => {
+    let name = app.fileName || 'program.nc';
+    if (!/\.[a-z0-9]+$/i.test(name)) name += app.settings.mode === 'laser' ? '.gcode' : '.nc';
+    downloadText(ta.value, name);
+  });
+  $('#btnNew').addEventListener('click', () => {
+    if (ta.value.trim() && !confirm('ล้างโค้ดปัจจุบันและเริ่มไฟล์ใหม่?')) return;
+    const laser = app.settings.mode === 'laser';
+    setCode(laser ? '; งานเลเซอร์ใหม่\nG21 G90\nM4 S0\nG0 X0 Y0\n' : '(งาน CNC ใหม่)\nG21 G90 G17\nS10000 M3\nG0 Z5\n', laser ? 'ใหม่.gcode' : 'ใหม่.nc');
+    selectTab('code'); if (isNarrow()) setPanel('code');
+    ta.focus();
+  });
+
+  // ---------- examples ----------
+  function fillExamples() {
+    for (const kind of ['cnc', 'laser']) {
+      const host = $(kind === 'cnc' ? '#exCnc' : '#exLaser');
+      host.innerHTML = '';
+      Gen.examples[kind].forEach((ex) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = ex.name;
+        b.addEventListener('click', () => {
+          $('#dlgExamples').close();
+          if (app.settings.mode !== kind) setMode(kind, true);
+          if (ex.tool) Object.assign(app.settings, ex.tool);
+          else if (kind === 'cnc' && app.settings.toolType === 'ball' && !ex.tool) { app.settings.toolType = 'flat'; app.settings.toolDia = 6; }
+          persistSettings();
+          view3d.buildTool();
+          setCode(ex.make(), ex.name + (kind === 'laser' ? '.gcode' : '.nc'));
+          app.t = 0; setPlaying(true);
+          if (isNarrow()) setPanel('view');
+        });
+        host.appendChild(b);
+      });
+    }
+  }
+  $('#btnExamples').addEventListener('click', () => { fillExamples(); $('#dlgExamples').showModal(); });
+
+  // ---------- settings dialog ----------
+  const dlgS = $('#dlgSettings');
+  $('#btnSettings').addEventListener('click', () => {
+    const f = dlgS.querySelector('form');
+    for (const el of f.elements) {
+      if (!el.name || !(el.name in app.settings)) continue;
+      if (el.type === 'checkbox') el.checked = !!app.settings[el.name]; else el.value = app.settings[el.name];
+    }
+    dlgS.showModal();
+  });
+  dlgS.addEventListener('close', () => {
+    if (dlgS.returnValue !== 'ok') return;
+    const f = dlgS.querySelector('form');
+    for (const el of f.elements) {
+      if (!el.name || !(el.name in DEFAULTS)) continue;
+      if (el.type === 'checkbox') app.settings[el.name] = el.checked;
+      else if (typeof DEFAULTS[el.name] === 'number') { const v = parseFloat(el.value); if (isFinite(v)) app.settings[el.name] = v; }
+      else app.settings[el.name] = el.value;
+    }
+    persistSettings();
+    applyTheme();
+    view3d.buildTool();
+    reparse(true);
+    toast('บันทึกการตั้งค่าแล้ว');
+  });
+
+  // ---------- generator ----------
+  const dlgG = $('#dlgGen'), gf = $('#genForm');
+  let pendingSvg = null;
+  function genShow() {
+    const shape = gf.elements.shape.value;
+    $$('[data-show]', gf).forEach((el) => { el.classList.toggle('hidden', !el.dataset.show.split(' ').includes(shape)); });
+  }
+  gf.elements.shape.addEventListener('change', genShow);
+  gf.elements.svgFile.addEventListener('change', () => {
+    const f = gf.elements.svgFile.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => { pendingSvg = { name: f.name, text: String(rd.result) }; svgInfo(); };
+    rd.readAsText(f);
+  });
+  function svgInfo() {
+    const el = $('#svgInfo');
+    if (!pendingSvg) { el.textContent = 'เลือกไฟล์ SVG (รองรับ path, rect, circle, ellipse, line, polyline, polygon)'; return; }
+    try {
+      const r = Gen.svgToPolys(pendingSvg.text, {});
+      el.textContent = '📐 ' + pendingSvg.name + ': ' + r.polys.length + ' เส้น, ขนาดเดิม ' + r.width.toFixed(1) + ' × ' + r.height.toFixed(1) + ' mm';
+    } catch (e) { el.textContent = '⚠️ ' + e.message; }
+  }
+  function openGenerator(shape) {
+    $('#genModeLbl').textContent = app.settings.mode === 'laser' ? '🔥 เลเซอร์' : '⚙️ CNC (ดอก D' + app.settings.toolDia + ')';
+    if (shape) gf.elements.shape.value = shape;
+    genShow(); svgInfo();
+    dlgG.showModal();
+  }
+  $('#btnGen').addEventListener('click', () => openGenerator());
+  dlgG.addEventListener('close', () => {
+    const rv = dlgG.returnValue;
+    if (rv !== 'ok' && rv !== 'append') return;
+    try {
+      const code = generate();
+      if (!code) return;
+      if (rv === 'append' && ta.value.trim()) {
+        const base = ta.value.replace(/^\s*M(2|30)\b.*$/gim, '; $&  (ปิดไว้เพื่อต่อท้าย)');
+        setCode(base.replace(/\s*$/, '\n') + code, app.fileName, true);
+      } else setCode(code, (gf.elements.shape.value === 'svg' && pendingSvg ? pendingSvg.name.replace(/\.svg$/i, '') : 'shape-' + gf.elements.shape.value) + (app.settings.mode === 'laser' ? '.gcode' : '.nc'));
+      app.t = 0; setPlaying(true);
+      if (isNarrow()) setPanel('view');
+      toast('สร้าง G-code แล้ว ' + app.result.stats.lines + ' บรรทัด');
+    } catch (e) { toast('สร้างไม่สำเร็จ: ' + e.message, 4000); }
+  });
+
+  function generate() {
+    const E = gf.elements;
+    const num = (n) => parseFloat(E[n].value) || 0;
+    const shape = E.shape.value;
+    const ox = num('ox'), oy = num('oy');
+    let polys;
+    const d = num('d'), r = d / 2;
+    switch (shape) {
+      case 'rect': polys = [Gen.rectPoly(ox, oy, num('w'), num('h'), num('r'))]; break;
+      case 'circle': polys = [Gen.circlePoly(ox + r, oy + r, r)]; break;
+      case 'polygon': polys = [Gen.polygonPoly(ox + r, oy + r, r, Math.max(3, num('sides') | 0))]; break;
+      case 'star': polys = [Gen.starPoly(ox + r, oy + r, r, Math.max(3, num('points') | 0), 0.45)]; break;
+      case 'heart': polys = [Gen.heartPoly(ox + r, oy + r, d)]; break;
+      case 'gear': polys = [Gen.gearPoly(ox + r, oy + r, r, Math.max(4, num('teeth') | 0)), Gen.circlePoly(ox + r, oy + r, Math.max(1, r * 0.15))]; break;
+      case 'svg':
+        if (!pendingSvg) { toast('ยังไม่ได้เลือกไฟล์ SVG'); return null; }
+        polys = Gen.svgToPolys(pendingSvg.text, { targetWidth: num('svgW'), originX: ox, originY: oy }).polys;
+        break;
+    }
+    const s = app.settings;
+    if (s.mode === 'laser') {
+      const op = E.lop.value;
+      let cuts = Gen.insideFirst(Gen.orderPaths(polys));
+      if (E.kerfComp.checked) cuts = cuts.map((p) => Gen.offsetPoly(p, s.kerf / 2));
+      const fills = op === 'fill' || op === 'both' ? Gen.hatch(polys, Math.max(0.02, num('interval')), num('angle')) : [];
+      const line = op === 'line';
+      return Gen.laserGcode({
+        name: shape === 'svg' ? 'SVG: ' + pendingSvg.name : 'รูป ' + shape,
+        cuts: op === 'fill' ? [] : cuts, fills,
+        power: line ? num('fillPower') : num('power'), speed: line ? num('fillSpeed') : num('speed'),
+        passes: line ? 1 : num('passes'), zStep: num('zStep'),
+        fillPower: num('fillPower'), fillSpeed: num('fillSpeed'),
+        maxS: s.laserMaxS, dynamic: E.dyn.value === '1', air: E.air.checked
+      });
+    }
+    const op = E.cop.value;
+    const tr = s.toolDia / 2;
+    const job = {
+      name: shape === 'svg' ? 'SVG: ' + pendingSvg.name : 'รูป ' + shape,
+      depth: num('depth'), stepDown: num('stepDown'), feed: num('feed'), plunge: num('plunge'),
+      rpm: num('rpm'), safeZ: num('safeZ'), toolDia: s.toolDia, tabs: E.tabs.checked, profiles: [], pockets: []
+    };
+    const ordered = Gen.insideFirst(polys);
+    if (op === 'pocket') {
+      for (const p of ordered) {
+        if (!Gen.isClosed(p)) { job.profiles.push(p); continue; }
+        const rings = Gen.pocketPolys(p, s.toolDia, Math.max(0.05, num('stepover') / 100));
+        if (rings.length) job.pockets.push({ polys: rings });
+      }
+      job.tabs = false;
+    } else {
+      const off = op === 'outside' ? tr : op === 'inside' ? -tr : 0;
+      job.profiles = ordered.map((p) => Gen.offsetPoly(p, off));
+    }
+    return Gen.cncGcode(job);
+  }
+
+  // ---------- keyboard ----------
+  window.addEventListener('keydown', (e) => {
+    if (e.target === ta || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.querySelector('dialog[open]')) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); $('#btnSave').click(); }
+      return;
+    }
+    if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+    else if (e.key === 'ArrowRight') stepLine(1);
+    else if (e.key === 'ArrowLeft') stepLine(-1);
+    else if (e.key === 'Home') $('#btnStart').click();
+    else if (e.key === 'End') $('#btnEnd').click();
+    else if (e.key === 'f') $('#btnFit').click();
+    else if ((e.ctrlKey || e.metaKey) && e.key === 'o') { e.preventDefault(); $('#btnOpen').click(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); $('#btnSave').click(); }
+  });
+
+  // ---------- PWA install / offline ----------
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; $('#btnInstall').classList.remove('hidden'); });
+  $('#btnInstall').addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null; $('#btnInstall').classList.add('hidden');
+  });
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !isAndroid) {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* offline cache unavailable */ });
+  }
+
+  // Android bridge callback for files opened via intent
+  window.__openFromAndroid = function (name, text) { setCode(text, name); setPlaying(false); toast('เปิดไฟล์ ' + name); };
+
+  // ---------- start ----------
+  applyTheme();
+  setMode(app.settings.mode, true);
+  setView(app.settings.view);
+  if (isNarrow()) setPanel('view');
+  const saved = load('code', '');
+  const savedName = load('fileName', null);
+  if (saved && saved.trim()) setCode(saved, savedName || app.fileName);
+  else {
+    const ex = Gen.examples[app.settings.mode][0];
+    setCode(ex.make(), ex.name + (app.settings.mode === 'laser' ? '.gcode' : '.nc'));
+  }
+  view3d.view('iso');
+  frame(true);
+})();
