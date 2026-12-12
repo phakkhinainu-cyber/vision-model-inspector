@@ -9,7 +9,7 @@
 |---|---|---|
 | Android 5.0 ขึ้นไป | `release/CNC-Laser-Sim.apk` | คัดลอกลงมือถือ → แตะเพื่อติดตั้ง (ต้องอนุญาต "ติดตั้งแอปจากแหล่งที่ไม่รู้จัก") |
 | Windows / macOS / Linux / ChromeOS | `release/CNC-Laser-Sim.html` | ดับเบิลคลิกเปิดด้วย Chrome, Edge, Firefox หรือ Safari ได้เลย (ไฟล์เดียวจบ) |
-| iPhone / iPad | เปิดผ่าน **ลิงก์เว็บใน Safari** | iOS เปิดไฟล์ HTML จากแอป Files แบบพรีวิวซึ่ง **ไม่รัน JavaScript** จึงใช้ไฟล์ `.html` ตรงๆ ไม่ได้ – ใช้ลิงก์หน้าเว็บของแอป หรือแตกไฟล์ `release/CNC-Laser-Sim-web.zip` ขึ้นเว็บโฮสต์ (เช่น GitHub Pages) แล้วเปิดใน Safari → แชร์ → "เพิ่มไปยังหน้าจอโฮม" (ครั้งแรกต้องออนไลน์ หลังจากนั้นใช้ออฟไลน์ได้) |
+| iPhone / iPad (ไม่ต้องล็อกอิน) | **https://phakkhinainu-cyber.github.io/vision-model-inspector/cnc-laser-sim/web/** | เปิดใน Safari → แชร์ → "เพิ่มไปยังหน้าจอโฮม" ครั้งแรกต้องออนไลน์ หลังจากนั้นใช้ออฟไลน์ได้ จำค่าตั้งและโค้ดล่าสุดได้ (ต้องเปิด GitHub Pages ของ repo ก่อน – ดูหัวข้อด้านล่าง) · iOS เปิดไฟล์ `.html` จากแอป Files แบบพรีวิวซึ่งไม่รัน JavaScript จึงต้องใช้ลิงก์เว็บ |
 
 ## ความสามารถ
 
@@ -108,6 +108,15 @@ tools/          สคริปต์รวมเป็นไฟล์ HTML เ�
 release/        ไฟล์พร้อมใช้ (APK, HTML, ZIP)
 build.sh        สร้างไฟล์ใน release/ ทั้งหมด
 ```
+
+## เปิดเว็บสาธารณะด้วย GitHub Pages (ครั้งเดียว)
+
+1. GitHub → repo นี้ → **Settings** → **Pages**
+2. Build and deployment → Source: **Deploy from a branch**
+3. Branch: เลือก branch ที่มีโฟลเดอร์ `cnc-laser-sim` (เช่น `claude/stoic-cerf-1vx0ua` หรือ `main` หลัง merge) และโฟลเดอร์ **/ (root)** → **Save**
+4. รอ 1–2 นาที แล้วเปิด `https://<ชื่อผู้ใช้>.github.io/vision-model-inspector/cnc-laser-sim/web/`
+
+ไฟล์ `.nojekyll` ที่ราก repo ทำให้ GitHub ส่งไฟล์ตรงๆ โดยไม่ผ่าน Jekyll
 
 ## Build เอง
 
