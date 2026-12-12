@@ -287,7 +287,7 @@
       ctx.fillRect(0, 0, this.w, this.h);
       this.drawGrid(ctx);
       if (this.app.settings.mode !== 'lathe') this.drawStock(ctx);
-      if (this.result) {
+      if (this.result && !this.app.settings.partOnly) {
         const b = this.result.stats.cutBounds;
         this.zRange = [b.min[2], b.max[2]];
         this.drawMoves(ctx, 0, this.result.moves.length, false);
@@ -305,7 +305,8 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(this.base, 0, 0);
       if (this.app.settings.mode === 'lathe') { ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.drawLatheProfile(ctx); ctx.setTransform(1, 0, 0, 1, 0, 0); }
-      if (this.result && pos) {
+      else if (this.app.heightmap) { ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.drawHeightmap(ctx); ctx.setTransform(1, 0, 0, 1, 0, 0); }
+      if (this.result && pos && !this.app.settings.partOnly) {
         const target = pos.i < 0 ? 0 : pos.i;
         const pctx = this.prog.getContext('2d');
         pctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -332,7 +333,158 @@
         }
         this.drawTool(ctx, pos, m);
       }
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.drawSection(ctx);
       this.needsDraw = false;
+    }
+
+    // machined depth of the CNC stock as a shaded top-view image
+    drawHeightmap(ctx) {
+      const hm = this.app.heightmap;
+      if (!this.hmCanvas || this.hmCanvas.width !== hm.nx || this.hmCanvas.height !== hm.ny) {
+        this.hmCanvas = document.createElement('canvas');
+        this.hmCanvas.width = hm.nx; this.hmCanvas.height = hm.ny;
+        this.hmDrawn = -1;
+      }
+      if (this.hmDrawn !== hm.version || this.hmRef !== hm) {
+        this.hmDrawn = hm.version; this.hmRef = hm;
+        const c = this.hmCanvas.getContext('2d');
+        const img = c.createImageData(hm.nx, hm.ny);
+        const range = Math.max(1e-6, hm.top - hm.bottom);
+        for (let j = 0; j < hm.ny; j++) {
+          for (let i = 0; i < hm.nx; i++) {
+            const t = (hm.top - hm.h[j * hm.nx + i]) / range; // 0 = untouched
+            const o = ((hm.ny - 1 - j) * hm.nx + i) * 4;      // image rows go down, Y goes up
+            if (t < 0.0005) { img.data[o] = 205; img.data[o + 1] = 175; img.data[o + 2] = 130; img.data[o + 3] = 120; continue; }
+            // shallow = light orange, deep = dark blue-violet, through = near black
+            const k = Math.min(1, t);
+            img.data[o] = Math.round(235 - 190 * k);
+            img.data[o + 1] = Math.round(160 - 120 * k);
+            img.data[o + 2] = Math.round(70 + 90 * k);
+            img.data[o + 3] = t >= 0.999 ? 255 : 230;
+            if (t >= 0.999) { img.data[o] = 15; img.data[o + 1] = 15; img.data[o + 2] = 25; }
+          }
+        }
+        c.putImageData(img, 0, 0);
+      }
+      const [x0, y1] = this.worldToScreen(hm.box.min[0], hm.box.min[1] + hm.ny * hm.cell);
+      ctx.imageSmoothingEnabled = this.scale * hm.cell < 3;
+      ctx.drawImage(this.hmCanvas, x0, y1, hm.nx * hm.cell * this.scale, hm.ny * hm.cell * this.scale);
+      ctx.imageSmoothingEnabled = true;
+    }
+
+    // section lines on the 2D view + small cross-section insets
+    drawSection(ctx) {
+      const sec = this.app.section;
+      if (!sec || !sec.on) return;
+      const mode = this.app.settings.mode;
+      const lathe = mode === 'lathe';
+      const box = this.app.getStockBox();
+      const insets = [];
+      ctx.save();
+      ctx.lineWidth = 1.5;
+      ctx.font = '11px system-ui, sans-serif';
+      const vline = (x, color, label) => {
+        const sx = this.ox + x * this.scale;
+        ctx.strokeStyle = color; ctx.setLineDash([8, 4]);
+        ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, this.h); ctx.stroke();
+        ctx.setLineDash([]); ctx.fillStyle = color; ctx.fillText(label, sx + 4, 14);
+      };
+      const hline = (y, color, label) => {
+        const sy = this.oy - y * this.scale;
+        ctx.strokeStyle = color; ctx.setLineDash([8, 4]);
+        ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(this.w, sy); ctx.stroke();
+        ctx.setLineDash([]); ctx.fillStyle = color; ctx.fillText(label, this.w - ctx.measureText(label).width - 6, sy - 4);
+      };
+      if (sec.x.on) { vline(sec.x.v, '#ef4444', (lathe ? 'Z = ' : 'X = ') + sec.x.v.toFixed(2)); if (mode !== 'laser') insets.push('x'); }
+      if (sec.y.on && !lathe) { hline(sec.y.v, '#22c55e', 'Y = ' + sec.y.v.toFixed(2)); if (mode !== 'laser') insets.push('y'); }
+      if (sec.z.on && lathe) { hline(sec.z.v, '#3b82f6', 'X = Ø' + (sec.z.v * 2).toFixed(2)); }
+      const ih = Math.max(90, Math.min(170, this.h * 0.32));
+      const iw = Math.max(140, Math.min(300, (this.w - 30) / Math.max(1, insets.length)));
+      let ix = 10;
+      const light = this.app.settings.theme === 'light';
+      // keep insets clear of the section panel when it overlaps this canvas
+      let lift = 0;
+      const panel = document.getElementById('secPanel');
+      if (panel && !panel.classList.contains('hidden')) {
+        const pr = panel.getBoundingClientRect(), cr = this.canvas.getBoundingClientRect();
+        if (pr.left < cr.left + 10 + insets.length * (iw + 10) && pr.right > cr.left && pr.top < cr.bottom) lift = cr.bottom - pr.top + 4;
+      }
+      for (const ax of insets) {
+        const iy = Math.max(30, this.h - ih - 26 - lift);
+        ctx.fillStyle = light ? 'rgba(255,255,255,0.93)' : 'rgba(15,23,42,0.92)';
+        ctx.strokeStyle = ax === 'x' ? '#ef4444' : '#22c55e';
+        ctx.lineWidth = 1;
+        ctx.fillRect(ix, iy, iw, ih); ctx.strokeRect(ix + 0.5, iy + 0.5, iw, ih);
+        ctx.fillStyle = light ? '#0f172a' : '#e2e8f0';
+        if (lathe) this.insetLathe(ctx, ix, iy, iw, ih, sec.x.v);
+        else this.insetMill(ctx, ix, iy, iw, ih, ax, ax === 'x' ? sec.x.v : sec.y.v, box);
+        ix += iw + 10;
+      }
+      ctx.restore();
+    }
+
+    insetMill(ctx, x, y, w, h, ax, v, box) {
+      const hm = this.app.heightmap;
+      const along = ax === 'x' ? 1 : 0; // profile runs along Y for an X cut
+      const a0 = box.min[along], a1 = box.max[along];
+      const top = box.max[2], bot = box.min[2];
+      const pad = 14, tw = w - pad * 2, th = h - pad * 2 - 12;
+      const s = Math.min(tw / Math.max(1e-6, a1 - a0), th / Math.max(1e-6, top - bot));
+      const sz = Math.min(th / Math.max(1e-6, top - bot), s * 4);
+      const ex = sz / s;
+      const px = (a) => x + pad + (a - a0) * s, py = (z) => y + pad + 12 + (top - z) * sz;
+      const pts = [];
+      if (hm) {
+        if (ax === 'x') {
+          const i = Math.max(0, Math.min(hm.nx - 1, Math.floor((v - hm.box.min[0]) / hm.cell)));
+          for (let j = 0; j < hm.ny; j++) pts.push([hm.box.min[1] + (j + 0.5) * hm.cell, hm.h[j * hm.nx + i]]);
+        } else {
+          const j = Math.max(0, Math.min(hm.ny - 1, Math.floor((v - hm.box.min[1]) / hm.cell)));
+          for (let i = 0; i < hm.nx; i++) pts.push([hm.box.min[0] + (i + 0.5) * hm.cell, hm.h[j * hm.nx + i]]);
+        }
+      } else pts.push([a0, top], [a1, top]);
+      ctx.beginPath();
+      ctx.moveTo(px(a0), py(bot));
+      ctx.lineTo(px(a0), py(pts[0][1]));
+      for (const p of pts) ctx.lineTo(px(Math.min(a1, Math.max(a0, p[0]))), py(p[1]));
+      ctx.lineTo(px(a1), py(pts[pts.length - 1][1]));
+      ctx.lineTo(px(a1), py(bot));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(245,158,11,0.85)'; ctx.fill();
+      ctx.strokeStyle = '#b45309'; ctx.stroke();
+      ctx.fillStyle = this.app.settings.theme === 'light' ? '#0f172a' : '#e2e8f0';
+      let minZ = top;
+      pts.forEach((p) => { minZ = Math.min(minZ, p[1]); });
+      let title = 'ภาพตัด ' + (ax === 'x' ? 'X' : 'Y') + ' = ' + v.toFixed(2) + '   ลึกสุด ' + (minZ - top).toFixed(2) + ' mm' + (ex > 1.05 ? '   (แนวตั้ง ×' + ex.toFixed(1) + ')' : '');
+      if (ctx.measureText(title).width > w - 14) title = (ax === 'x' ? 'X' : 'Y') + '=' + v.toFixed(1) + '  ลึก ' + (minZ - top).toFixed(2);
+      ctx.fillText(title, x + 8, y + 15);
+    }
+
+    insetLathe(ctx, x, y, w, h, z) {
+      const sim = this.app.latheSim;
+      const ls = this.app.getLatheStock();
+      let ro = ls.D / 2, ri = (ls.bore || 0) / 2;
+      if (sim) {
+        const i = Math.floor((z - sim.zMin) / sim.dz);
+        if (i >= 0 && i < sim.n) { ro = sim.rOut[i]; ri = sim.rIn[i]; } else { ro = 0; ri = 0; }
+      }
+      const R = ls.D / 2;
+      const cx = x + w / 2, cy = y + 14 + (h - 14) / 2;
+      const s = ((Math.min(w, h - 14) / 2) - 10) / Math.max(1e-6, R);
+      ctx.strokeStyle = 'rgba(148,163,184,0.6)'; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.arc(cx, cy, R * s, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      if (ro > 0) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, ro * s, 0, Math.PI * 2);
+        if (ri > 0) { ctx.moveTo(cx + ri * s, cy); ctx.arc(cx, cy, ri * s, 0, Math.PI * 2, true); }
+        ctx.fillStyle = 'rgba(245,158,11,0.85)'; ctx.fill('evenodd');
+        ctx.strokeStyle = '#b45309'; ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(148,163,184,0.8)';
+      ctx.beginPath(); ctx.moveTo(cx - R * s - 6, cy); ctx.lineTo(cx + R * s + 6, cy); ctx.moveTo(cx, cy - R * s - 6); ctx.lineTo(cx, cy + R * s + 6); ctx.stroke();
+      ctx.fillStyle = this.app.settings.theme === 'light' ? '#0f172a' : '#e2e8f0';
+      ctx.fillText('ภาพตัด Z = ' + z.toFixed(2) + '   Ø' + (ro * 2).toFixed(2) + (ri > 0 ? '  รู Ø' + (ri * 2).toFixed(2) : ''), x + 8, y + 15);
     }
 
     drawLatheProfile(ctx) {

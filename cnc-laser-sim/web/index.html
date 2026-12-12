@@ -63,10 +63,10 @@
         <label title="แสดงเส้นเดินเปล่า G0 / เส้นที่เลเซอร์ปิด"><input type="checkbox" id="optRapids" checked> เดินเปล่า</label>
         <label title="วาดเส้นตามขนาดดอก/รอยตัดเลเซอร์ในมุม 2D"><input type="checkbox" id="optWidth"> ความกว้างรอยตัด</label>
         <label class="sim-opt" title="จำลองการตัดเนื้อวัสดุ"><input type="checkbox" id="optSim" checked> จำลองเนื้อวัสดุ</label>
-        <label class="lathe-only" title="ผ่าครึ่งชิ้นงานใน 3D เพื่อดูรูด้านใน"><input type="checkbox" id="optHalf" checked> ผ่าครึ่ง</label>
         <label class="laser-only" title="แสดงผลเหมือนรอยไหม้บนไม้"><input type="checkbox" id="optBurn" checked> รอยไหม้</label>
-        <label title="แสดงเส้นทางเดินทูลในมุม 3D"><input type="checkbox" id="optPath" checked> เส้นทาง 3D</label>
       </div>
+      <button class="tgl" id="btnPartOnly" title="ซ่อนเส้นทางและทูล ดูเฉพาะชิ้นงาน (ทั้ง 2D และ 3D)">🧱 เฉพาะชิ้นงาน</button>
+      <button class="tgl" id="btnSection" title="ผ่าชิ้นงานด้วยระนาบ X / Y / Z">✂️ ผ่าชิ้นงาน</button>
       <div class="seg small v3only" id="camSeg">
         <button data-cam="iso" title="มุมเอียง">ISO</button>
         <button data-cam="top" title="มองจากบน">บน</button>
@@ -78,7 +78,19 @@
     </div>
     <div class="views" id="views" data-view="3d">
       <div class="v2d"><canvas id="c2d"></canvas><div class="cursorpos" id="cursorPos"></div></div>
-      <div class="v3d" id="v3d"></div>
+      <div class="v3d" id="v3d">
+        <div class="v3tools">
+          <button class="tgl" id="btnAutoRot" title="หมุนดูชิ้นงานอัตโนมัติ (ใช้ได้ระหว่างเล่นจำลอง)">🔄<span>หมุนอัตโนมัติ</span></button>
+          <button class="tgl" id="btnOrbitMode" title="สลับวิธีหมุนด้วยการลาก: อิสระทุกทิศ / รอบแกนตั้ง">🧭<span>หมุนอิสระ</span></button>
+        </div>
+      </div>
+      <div class="secpanel hidden" id="secPanel">
+        <div class="sp-head"><b id="secTitle" title="แตะเพื่อย่อ/ขยาย">✂️ ผ่าชิ้นงาน <i class="sp-caret">▾</i></b><span><button type="button" id="secReset" title="กลับค่าเริ่มต้น">รีเซ็ต</button> <button type="button" id="secHide" title="ปิดการผ่า">✕</button></span></div>
+        <div class="sp-row" data-axis="x"><label><input type="checkbox" class="sp-on"> <b class="ax">X</b></label><input type="range" class="sp-val" min="0" max="1000" step="1"><output class="sp-out">0</output><button type="button" class="sp-flip" title="กลับด้านที่ตัดออก">⇄</button></div>
+        <div class="sp-row" data-axis="y"><label><input type="checkbox" class="sp-on"> <b class="ax">Y</b></label><input type="range" class="sp-val" min="0" max="1000" step="1"><output class="sp-out">0</output><button type="button" class="sp-flip" title="กลับด้านที่ตัดออก">⇄</button></div>
+        <div class="sp-row" data-axis="z"><label><input type="checkbox" class="sp-on"> <b class="ax">Z</b></label><input type="range" class="sp-val" min="0" max="1000" step="1"><output class="sp-out">0</output><button type="button" class="sp-flip" title="กลับด้านที่ตัดออก">⇄</button></div>
+        <div class="sp-opts"><label><input type="checkbox" id="secCorner"> ตัดแบบมุม (เปิดเป็นช่อง)</label><label><input type="checkbox" id="secPath"> ตัดเส้นทางด้วย</label></div>
+      </div>
       <div class="dro" id="dro"></div>
     </div>
     <div class="player">

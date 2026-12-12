@@ -6,23 +6,30 @@
   'use strict';
   const T = global.THREE;
 
+  /* Camera controller.
+   *  mode 'free'      : trackball – drag rotates in any direction, can go upside down
+   *  mode 'turntable' : rotate around the vertical axis, pitch limited to the poles
+   * Right/middle drag, Shift+drag or two fingers pan; wheel or pinch zooms.
+   */
   class Orbit {
     constructor(cam, el, onChange) {
       this.cam = cam; this.el = el; this.onChange = onChange;
       this.target = new T.Vector3();
-      this.theta = -Math.PI / 4; // around Z
-      this.phi = Math.PI / 3.2;  // from +Z
-      this.dist = 200;
+      this.offset = new T.Vector3(100, -100, 100);
+      this.up = new T.Vector3(0, 0, 1);
+      this.mode = 'free';
       this.pointers = new Map();
+      this.onUserMove = null;
       el.addEventListener('contextmenu', (e) => e.preventDefault());
       el.addEventListener('wheel', (e) => {
         e.preventDefault();
         this.dist *= Math.exp(e.deltaY * 0.0012);
-        this.clamp(); this.update();
+        this.update();
       }, { passive: false });
       el.addEventListener('pointerdown', (e) => {
         el.setPointerCapture(e.pointerId);
         this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button, shift: e.shiftKey });
+        if (this.onUserMove) this.onUserMove();
       });
       const end = (e) => { this.pointers.delete(e.pointerId); this.pinch = null; };
       el.addEventListener('pointerup', end);
@@ -34,7 +41,7 @@
         p.x = e.clientX; p.y = e.clientY;
         if (this.pointers.size === 1) {
           if (p.btn === 2 || p.btn === 1 || p.shift) this.pan(dx, dy);
-          else { this.theta -= dx * 0.008; this.phi -= dy * 0.008; }
+          else this.rotate(dx, dy);
         } else if (this.pointers.size === 2) {
           const pts = Array.from(this.pointers.values());
           const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -45,12 +52,41 @@
           }
           this.pinch = { d, cx, cy };
         }
-        this.clamp(); this.update();
+        this.update();
       });
     }
-    clamp() {
-      this.phi = Math.max(0.001, Math.min(Math.PI - 0.001, this.phi));
-      this.dist = Math.max(0.5, Math.min(100000, this.dist));
+    get dist() { return this.offset.length(); }
+    set dist(v) { this.offset.setLength(Math.max(0.5, Math.min(100000, v))); }
+    rotate(dx, dy) {
+      const k = 0.008;
+      const q = new T.Quaternion();
+      if (this.mode === 'free') {
+        // yaw around the camera's up, pitch around the camera's right axis
+        const right = new T.Vector3().crossVectors(this.up, this.offset).normalize();
+        q.setFromAxisAngle(this.up.clone().normalize(), -dx * k);
+        const q2 = new T.Quaternion().setFromAxisAngle(right, -dy * k);
+        q.multiply(q2);
+        this.offset.applyQuaternion(q);
+        this.up.applyQuaternion(q).normalize();
+      } else {
+        const Z = new T.Vector3(0, 0, 1);
+        q.setFromAxisAngle(Z, -dx * k);
+        this.offset.applyQuaternion(q);
+        const right = new T.Vector3().crossVectors(Z, this.offset);
+        if (right.lengthSq() < 1e-9) right.set(1, 0, 0);
+        right.normalize();
+        const cur = Math.acos(Math.max(-1, Math.min(1, this.offset.clone().normalize().z)));
+        const next = Math.max(0.01, Math.min(Math.PI - 0.01, cur - dy * k));
+        this.offset.applyAxisAngle(right, next - cur);
+        this.up.set(0, 0, 1);
+      }
+    }
+    // spin the view around a world axis (auto-rotate)
+    spin(axis, angle) {
+      const q = new T.Quaternion().setFromAxisAngle(axis, angle);
+      this.offset.applyQuaternion(q);
+      this.up.applyQuaternion(q).normalize();
+      this.update();
     }
     pan(dx, dy) {
       const h = this.el.clientHeight || 1;
@@ -59,17 +95,22 @@
       const up = new T.Vector3().setFromMatrixColumn(this.cam.matrix, 1);
       this.target.addScaledVector(right, -dx * k).addScaledVector(up, dy * k);
     }
-    set(theta, phi) { this.theta = theta; this.phi = phi; this.clamp(); this.update(); }
+    // theta: angle around Z, phi: angle from +Z
+    set(theta, phi) {
+      const d = this.dist;
+      phi = Math.max(0.0005, Math.min(Math.PI - 0.0005, phi));
+      this.offset.set(Math.sin(phi) * Math.cos(theta), Math.sin(phi) * Math.sin(theta), Math.cos(phi)).multiplyScalar(d);
+      if (phi < 0.01) this.up.set(0, 1, 0); else if (phi > Math.PI - 0.01) this.up.set(0, -1, 0); else this.up.set(0, 0, 1);
+      this.update();
+    }
     update() {
-      const sp = Math.sin(this.phi);
-      this.cam.position.set(
-        this.target.x + this.dist * sp * Math.cos(this.theta),
-        this.target.y + this.dist * sp * Math.sin(this.theta),
-        this.target.z + this.dist * Math.cos(this.phi));
+      this.cam.position.copy(this.target).add(this.offset);
+      this.cam.up.copy(this.up);
       this.cam.lookAt(this.target);
       this.cam.updateMatrixWorld();
-      this.cam.near = Math.max(0.01, this.dist / 1000);
-      this.cam.far = this.dist * 100;
+      const d = this.dist;
+      this.cam.near = Math.max(0.01, d / 1000);
+      this.cam.far = d * 100;
       this.cam.updateProjectionMatrix();
       if (this.onChange) this.onChange();
     }
@@ -124,6 +165,13 @@
       this.curLine.frustumCulled = false;
       this.scene.add(this.curLine);
 
+      this.renderer.localClippingEnabled = true;
+      this.planes = { x: new T.Plane(), y: new T.Plane(), z: new T.Plane() };
+      this.activePlanes = [];
+      this.sectionHelpers = new T.Group();
+      this.scene.add(this.sectionHelpers);
+      this.partOnly = false;
+      this.autoRotate = false;
       this.showRapids = true;
       this.showPath = true;
       this.resize();
@@ -205,14 +253,16 @@
       const geo = new T.BoxGeometry(w, h, d);
       const mat = new T.MeshStandardMaterial({
         color: laser ? (s.burnPreview ? 0xd6b48a : 0x94a3b8) : 0xc7a77a,
-        transparent: true, opacity: laser ? 0.85 : 0.35, roughness: 0.8, depthWrite: !(!laser)
+        transparent: true, opacity: laser ? 0.85 : 0.35, roughness: 0.8, depthWrite: !(!laser), side: T.FrontSide
       });
       const mesh = new T.Mesh(geo, mat);
       mesh.position.set(box.min[0] + w / 2, box.min[1] + h / 2, box.min[2] + d / 2);
       this.stockGroup.add(mesh);
       const edges = new T.LineSegments(new T.EdgesGeometry(geo), new T.LineBasicMaterial({ color: 0x8b6b45, transparent: true, opacity: 0.8 }));
       edges.position.copy(mesh.position);
+      edges.userData.noCap = true;
       this.stockGroup.add(edges);
+      this.applySection();
       this.needsDraw = true;
     }
 
@@ -221,14 +271,17 @@
       const nx = hm.nx, ny = hm.ny;
       // top surface (nx*ny) + walls (4 sides * 2 rows)
       const wallN = 2 * (nx + ny) * 2;
-      const nv = nx * ny + wallN;
+      const nv = nx * ny + wallN + 4;
       const pos = new Float32Array(nv * 3);
       const col = new Float32Array(nv * 3);
       const idx = [];
-      const x0 = hm.box.min[0] + hm.cell / 2, y0 = hm.box.min[1] + hm.cell / 2;
+      // grid vertices span the stock box exactly so the walls close the solid
+      const bx0 = hm.box.min[0], by0 = hm.box.min[1];
+      const sx = (hm.box.max[0] - bx0) / (nx - 1), sy = (hm.box.max[1] - by0) / (ny - 1);
+      const gx = (i) => bx0 + i * sx, gy = (j) => by0 + j * sy;
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
         const k = (j * nx + i) * 3;
-        pos[k] = x0 + i * hm.cell; pos[k + 1] = y0 + j * hm.cell; pos[k + 2] = hm.top;
+        pos[k] = gx(i); pos[k + 1] = gy(j); pos[k + 2] = hm.top;
       }
       for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
         const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
@@ -243,10 +296,8 @@
       const wb = nx * ny;
       this.wallMap = [];
       for (let n = 0; n < border.length; n++) {
-        const [i, j, ox, oy] = border[n];
-        let px = x0 + i * hm.cell + ox * hm.cell / 2, py = y0 + j * hm.cell + oy * hm.cell / 2;
-        if (oy !== 0 && (i === 0 || i === nx - 1)) px += (i === 0 ? -1 : 1) * hm.cell / 2;
-        if (ox !== 0 && (j === 0 || j === ny - 1)) py += (j === 0 ? -1 : 1) * hm.cell / 2;
+        const [i, j] = border[n];
+        const px = gx(i), py = gy(j);
         const vt = wb + n * 2, vb = vt + 1;
         pos[vt * 3] = px; pos[vt * 3 + 1] = py; pos[vt * 3 + 2] = hm.top;
         pos[vb * 3] = px; pos[vb * 3 + 1] = py; pos[vb * 3 + 2] = hm.bottom;
@@ -255,17 +306,23 @@
       for (let n = 0; n < border.length; n++) {
         const a = wb + n * 2, b = a + 1;
         const c = wb + ((n + 1) % border.length) * 2, d = c + 1;
-        idx.push(a, c, b, b, c, d);
+        idx.push(a, b, c, b, d, c); // outward-facing walls
       }
+      // bottom face
+      const bb = wb + border.length * 2;
+      const corners = [[hm.box.min[0], hm.box.min[1]], [hm.box.max[0], hm.box.min[1]], [hm.box.max[0], hm.box.max[1]], [hm.box.min[0], hm.box.max[1]]];
+      corners.forEach((c, k) => { pos.set([c[0], c[1], hm.bottom], (bb + k) * 3); col.set([0.35, 0.3, 0.25], (bb + k) * 3); });
+      idx.push(bb, bb + 2, bb + 1, bb, bb + 3, bb + 2);
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
       geo.setAttribute('color', new T.BufferAttribute(col, 3));
       geo.setIndex(idx);
-      const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: T.DoubleSide, flatShading: false });
+      const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: T.FrontSide, flatShading: false });
       this.hmMesh = new T.Mesh(geo, mat);
       this.stockGroup.add(this.hmMesh);
       this.hmVersion = -1;
       this.updateHeightmapMesh();
+      this.applySection();
     }
 
     updateHeightmapMesh() {
@@ -401,8 +458,9 @@
       this.done = new T.LineSegments(g2, new T.LineBasicMaterial({ vertexColors: true }));
       this.ghost.frustumCulled = this.done.frustumCulled = false;
       this.pathGroup.add(this.ghost, this.done);
-      this.pathGroup.visible = this.showPath;
+      this.pathGroup.visible = this.showPath && !this.partOnly;
       this.curToolNo = -1;
+      this.applySection();
       this.needsDraw = true;
     }
 
@@ -446,7 +504,8 @@
         if (lathe) { a[0] = m.x0; a[1] = 0; a[2] = m.y0; a[3] = pos.x; a[4] = 0; a[5] = pos.y; }
         else { a[0] = m.x0; a[1] = m.y0; a[2] = m.z0; a[3] = pos.x; a[4] = pos.y; a[5] = pos.z; }
         this.curGeom.attributes.position.needsUpdate = true;
-        this.curLine.visible = this.showPath && m.len > 0 && (this.showRapids || !m.rapid);
+        this.curLine.visible = this.showPath && !this.partOnly && m.len > 0 && (this.showRapids || !m.rapid);
+        this.tool.visible = !this.partOnly;
         this.curLine.material.color.set(m.rapid ? 0xf59e0b : (this.app.settings.mode === 'laser' && m.laser ? 0xffcc66 : 0xffffff));
         if (lathe) {
           this.tool.position.set(pos.x, 0, pos.y);
@@ -482,7 +541,7 @@
     latheMaterial() {
       const m = this.app.settings.material;
       const col = m === 'wood' ? 0xc7a77a : m === 'acrylic' ? 0x93c5fd : m === 'foam' ? 0xd4a94a : 0xb8c2cc;
-      return new T.MeshStandardMaterial({ color: col, metalness: m === 'aluminum' ? 0.55 : 0.15, roughness: m === 'aluminum' ? 0.35 : 0.7, side: T.DoubleSide, flatShading: true });
+      return new T.MeshStandardMaterial({ color: col, metalness: m === 'aluminum' ? 0.55 : 0.15, roughness: m === 'aluminum' ? 0.35 : 0.7, side: T.FrontSide, flatShading: true });
     }
 
     buildLathe() {
@@ -504,6 +563,7 @@
         jaw.rotation.x = a;
         chuck.add(jaw);
       }
+      chuck.traverse((o) => { if (o.isMesh) o.userData.capColor = 0x1e293b; });
       this.chuck = chuck;
       this.stockGroup.add(chuck);
       this.latheGroup = new T.Group();
@@ -535,22 +595,11 @@
       }
       if (pts.length < 3) return;
       pts.push(pts[0].clone());
-      const half = this.app.settings.halfSection;
-      const geo = new T.LatheGeometry(pts, 96, half ? Math.PI / 2 : 0, half ? Math.PI * 1.5 : Math.PI * 2);
+      const geo = new T.LatheGeometry(pts, 96);
       const mesh = new T.Mesh(geo, this.latheMaterial());
       mesh.rotation.z = -Math.PI / 2;
       this.latheGroup.add(mesh);
-      if (half) {
-        // section caps on the two cut planes
-        try {
-          const shape = new T.Shape(loop.map((p) => new T.Vector2(p[0], Math.max(0, p[1]))));
-          const sg = new T.ShapeGeometry(shape);
-          const capMat = new T.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.2, roughness: 0.6, side: T.DoubleSide });
-          const c1 = new T.Mesh(sg, capMat); c1.rotation.x = Math.PI / 2;
-          const c2 = new T.Mesh(sg, capMat); c2.scale.y = -1;
-          this.latheGroup.add(c1, c2);
-        } catch (e) { /* triangulation failed: skip caps */ }
-      }
+      this.applySection();
       this.needsDraw = true;
     }
 
@@ -599,6 +648,87 @@
       }
       this.beam = this.glow = null;
       this.needsDraw = true;
+    }
+
+    setPartOnly(v) {
+      if (!this.ok) return;
+      this.partOnly = v;
+      this.pathGroup.visible = this.showPath && !v;
+      this.curLine.visible = this.curLine.visible && !v;
+      this.tool.visible = !v;
+      this.needsDraw = true;
+    }
+
+    // Section (cutting) planes from app.section; caps are drawn with back faces
+    applySection() {
+      if (!this.ok) return;
+      const sec = this.app.section;
+      const act = [];
+      if (sec && sec.on) {
+        for (const ax of ['x', 'y', 'z']) {
+          const a = sec[ax];
+          if (!a.on) continue;
+          const n = new T.Vector3(ax === 'x' ? 1 : 0, ax === 'y' ? 1 : 0, ax === 'z' ? 1 : 0);
+          // not flipped: keep the side with coordinate <= value
+          if (a.flip) this.planes[ax].set(n, -a.v); else this.planes[ax].set(n.negate(), a.v);
+          act.push(this.planes[ax]);
+        }
+      }
+      const changed = act.length !== this.activePlanes.length || act.some((p, i) => p !== this.activePlanes[i]) || this._corner !== !!(sec && sec.corner);
+      if (changed) this.activePlanes = act;
+      this._corner = !!(sec && sec.corner);
+      const planes = act.length ? this.activePlanes : null;
+      const setMat = (m, use) => {
+        const want = use ? planes : null;
+        if (m.clippingPlanes !== want || m.clipIntersection !== this._corner) {
+          m.clippingPlanes = want; m.clipIntersection = this._corner; m.needsUpdate = true;
+        }
+      };
+      const meshes = [];
+      this.stockGroup.traverse((o) => { if ((o.isMesh || o.isLineSegments) && !o.userData.isCap) meshes.push(o); });
+      for (const o of meshes) {
+        setMat(o.material, true);
+        if (o.isMesh && !o.userData.noCap) {
+          let cap = o.userData.cap;
+          if (!cap) {
+            cap = new T.Mesh(o.geometry, new T.MeshBasicMaterial({ color: o.userData.capColor || 0xf59e0b, side: T.BackSide }));
+            cap.userData.isCap = true;
+            o.userData.cap = cap;
+            o.add(cap);
+          }
+          cap.visible = !!planes;
+          setMat(cap.material, true);
+        }
+      }
+      const usePath = !!(sec && sec.path);
+      if (this.ghost) { setMat(this.ghost.material, usePath); setMat(this.done.material, usePath); }
+      setMat(this.curLine.material, usePath);
+      this.updateSectionHelpers();
+      this.needsDraw = true;
+    }
+
+    updateSectionHelpers() {
+      this.clearGroup(this.sectionHelpers);
+      const sec = this.app.section;
+      if (!sec || !sec.on) return;
+      const b = this.app.getStockBox();
+      const pad = 0.08 * Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
+      const lo = b.min.map((v) => v - pad), hi = b.max.map((v) => v + pad);
+      const colors = { x: 0xef4444, y: 0x22c55e, z: 0x3b82f6 };
+      for (const ax of ['x', 'y', 'z']) {
+        const a = sec[ax];
+        if (!a.on) continue;
+        let pts;
+        if (ax === 'x') pts = [[a.v, lo[1], lo[2]], [a.v, hi[1], lo[2]], [a.v, hi[1], hi[2]], [a.v, lo[1], hi[2]]];
+        else if (ax === 'y') pts = [[lo[0], a.v, lo[2]], [hi[0], a.v, lo[2]], [hi[0], a.v, hi[2]], [lo[0], a.v, hi[2]]];
+        else pts = [[lo[0], lo[1], a.v], [hi[0], lo[1], a.v], [hi[0], hi[1], a.v], [lo[0], hi[1], a.v]];
+        const g = new T.BufferGeometry();
+        g.setAttribute('position', new T.Float32BufferAttribute(pts.flat(), 3));
+        this.sectionHelpers.add(new T.LineLoop(g, new T.LineBasicMaterial({ color: colors[ax], transparent: true, opacity: 0.8 })));
+        const fill = new T.Mesh(new T.BufferGeometry().setFromPoints(pts.map((p) => new T.Vector3(p[0], p[1], p[2]))).setIndex([0, 1, 2, 0, 2, 3]),
+          new T.MeshBasicMaterial({ color: colors[ax], transparent: true, opacity: 0.06, side: T.DoubleSide, depthWrite: false }));
+        this.sectionHelpers.add(fill);
+      }
     }
 
     setPathVisible(v) { if (!this.ok) return; this.showPath = v; this.pathGroup.visible = v; this.needsDraw = true; }

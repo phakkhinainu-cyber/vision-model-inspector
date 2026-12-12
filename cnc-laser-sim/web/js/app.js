@@ -17,7 +17,8 @@
     speed: 10, follow: true,
     latheDialect: 'fanuc', latheDiam: true, latheMaxRpm: 3000, latheHomeX: 150, latheHomeZ: 100,
     latheNose: 0.4, latheEdge: 1.5, latheDrill: 20, latheD: 50, latheL: 80, latheFace: 0.5, latheBore: 0,
-    latheTools: '1:turn, 2:turn, 3:groove:3, 4:drill:20, 5:bore, 6:thread', halfSection: true
+    latheTools: '1:turn, 2:turn, 3:groove:3, 4:drill:20, 5:bore, 6:thread',
+    partOnly: false, orbitMode: 'free'
   };
 
   const THEMES = {
@@ -181,6 +182,7 @@
       });
     app.result = r;
     app._autoBox = null; app._latheStock = null;
+    if (app.section) clampSection();
     errLines = new Set(r.warnings.map((w) => w.line));
     renderWarnings();
     rebuildSim();
@@ -190,6 +192,7 @@
     if (toEnd || atEnd) app.t = r.totalTime; else app.t = Math.min(app.t, r.totalTime);
     renderStats();
     renderGutter();
+    if (app.section) syncSectionUI();
     frame(true);
   }
 
@@ -330,8 +333,126 @@
   bindOpt('#optWidth', 'width', () => { view2d.showToolWidth = app.settings.width; view2d.invalidate(); });
   bindOpt('#optSim', 'simulate', () => { rebuildSim(); renderStats(); });
   bindOpt('#optBurn', 'burnPreview', () => { applyTheme(); view2d.invalidate(); view3d.buildStock(); });
-  bindOpt('#optPath', 'path3d', () => view3d.setPathVisible(app.settings.path3d));
-  bindOpt('#optHalf', 'halfSection', () => { view3d.buildStock(); });
+
+  // ---------- part-only view, rotation, section ----------
+  const btnPart = $('#btnPartOnly');
+  function applyPartOnly() {
+    btnPart.classList.toggle('on', !!app.settings.partOnly);
+    view3d.setPartOnly(!!app.settings.partOnly);
+    view2d.invalidate();
+  }
+  btnPart.addEventListener('click', () => { app.settings.partOnly = !app.settings.partOnly; persistSettings(); applyPartOnly(); frame(true); });
+
+  const btnRot = $('#btnAutoRot'), btnOrbit = $('#btnOrbitMode');
+  btnRot.addEventListener('click', () => {
+    view3d.autoRotate = !view3d.autoRotate;
+    btnRot.classList.toggle('on', view3d.autoRotate);
+    if (view3d.autoRotate) { last = performance.now(); kick(); }
+  });
+  function applyOrbitMode() {
+    if (!view3d.ok) return;
+    const free = app.settings.orbitMode !== 'turntable';
+    view3d.orbit.mode = free ? 'free' : 'turntable';
+    btnOrbit.classList.toggle('on', free);
+    btnOrbit.querySelector('span').textContent = free ? 'หมุนอิสระ' : 'หมุนรอบแกน';
+    if (!free) { view3d.orbit.up.set(0, 0, 1); view3d.orbit.update(); }
+  }
+  btnOrbit.addEventListener('click', () => {
+    app.settings.orbitMode = app.settings.orbitMode === 'turntable' ? 'free' : 'turntable';
+    persistSettings(); applyOrbitMode(); frame(true);
+    toast(app.settings.orbitMode === 'free' ? 'หมุนอิสระ: ลากหมุนได้ทุกทิศทาง พลิกดูใต้ชิ้นงานได้' : 'หมุนรอบแกน: ลากซ้าย-ขวาหมุนรอบแกนตั้ง');
+  });
+
+  app.section = {
+    on: false, corner: false, path: false,
+    x: { on: true, v: 0, flip: false }, y: { on: false, v: 0, flip: false }, z: { on: false, v: 0, flip: false }
+  };
+  const secPanel = $('#secPanel'), btnSec = $('#btnSection');
+  function sectionRange(ax) {
+    const b = app.getStockBox();
+    const k = ax === 'x' ? 0 : ax === 'y' ? 1 : 2;
+    const pad = Math.max(0.5, (b.max[k] - b.min[k]) * 0.02);
+    return [b.min[k] - pad, b.max[k] + pad];
+  }
+  function sectionDefaults() {
+    const sec = app.section, b = app.getStockBox();
+    const mid = (k) => (b.min[k] + b.max[k]) / 2;
+    if (app.settings.mode === 'lathe') {
+      // quarter cut-away facing the viewer, through the spindle axis
+      sec.x = { on: false, v: mid(0), flip: false };
+      sec.y = { on: true, v: 0, flip: true };
+      sec.z = { on: true, v: 0, flip: false };
+      sec.corner = true; sec.path = false;
+    } else {
+      sec.x = { on: true, v: mid(0), flip: false };
+      sec.y = { on: false, v: mid(1), flip: false };
+      sec.z = { on: false, v: mid(2), flip: false };
+      sec.corner = false; sec.path = false;
+    }
+  }
+  function clampSection() {
+    for (const ax of ['x', 'y', 'z']) {
+      const [lo, hi] = sectionRange(ax);
+      const a = app.section[ax];
+      if (!(a.v >= lo && a.v <= hi)) a.v = (lo + hi) / 2;
+    }
+  }
+  function axisLabel(ax) {
+    if (app.settings.mode !== 'lathe') return ax.toUpperCase();
+    return ax === 'x' ? 'Z' : ax === 'y' ? 'Y' : 'X';
+  }
+  function fmtSec(ax, v) {
+    return app.settings.mode === 'lathe' && ax === 'z' ? 'Ø' + (v * 2).toFixed(2) : v.toFixed(2);
+  }
+  function syncSectionUI() {
+    const sec = app.section;
+    btnSec.classList.toggle('on', sec.on);
+    secPanel.classList.toggle('hidden', !sec.on);
+    $$('.sp-row', secPanel).forEach((row) => {
+      const ax = row.dataset.axis, a = sec[ax];
+      const [lo, hi] = sectionRange(ax);
+      row.querySelector('.sp-on').checked = a.on;
+      row.querySelector('.ax').textContent = axisLabel(ax);
+      row.querySelector('.sp-val').value = Math.round((a.v - lo) / (hi - lo) * 1000);
+      row.querySelector('.sp-out').textContent = fmtSec(ax, a.v);
+      row.querySelector('.sp-flip').classList.toggle('on', a.flip);
+      row.classList.toggle('off', !a.on);
+    });
+    $('#secCorner').checked = sec.corner;
+    $('#secPath').checked = sec.path;
+  }
+  function sectionChanged() { view3d.applySection(); syncSectionUI(); frame(true); }
+  btnSec.addEventListener('click', () => {
+    const sec = app.section;
+    sec.on = !sec.on;
+    if (sec.on && !sec.inited) { sectionDefaults(); sec.inited = true; }
+    clampSection();
+    sectionChanged();
+  });
+  $('#secHide').addEventListener('click', () => { app.section.on = false; sectionChanged(); });
+  $('#secTitle').addEventListener('click', () => { secPanel.classList.toggle('min'); frame(true); });
+  $('#secReset').addEventListener('click', () => { sectionDefaults(); sectionChanged(); });
+  $('#secCorner').addEventListener('change', (e) => { app.section.corner = e.target.checked; sectionChanged(); });
+  $('#secPath').addEventListener('change', (e) => { app.section.path = e.target.checked; sectionChanged(); });
+  $$('.sp-row', secPanel).forEach((row) => {
+    const ax = row.dataset.axis;
+    row.querySelector('.sp-on').addEventListener('change', (e) => { app.section[ax].on = e.target.checked; sectionChanged(); });
+    row.querySelector('.sp-flip').addEventListener('click', () => { app.section[ax].flip = !app.section[ax].flip; sectionChanged(); });
+    row.querySelector('.sp-val').addEventListener('input', (e) => {
+      const [lo, hi] = sectionRange(ax);
+      const a = app.section[ax];
+      a.v = lo + (hi - lo) * (+e.target.value / 1000);
+      if (!a.on) { a.on = true; row.querySelector('.sp-on').checked = true; row.classList.remove('off'); }
+      row.querySelector('.sp-out').textContent = fmtSec(ax, a.v);
+      view3d.applySection(); frame(true);
+    });
+  });
+  app.onModeChangedSection = function () {
+    // new machine type: start from that machine's default section
+    if (app.section.inited) { sectionDefaults(); }
+    if (app.settings.mode === 'lathe' && !app.section.inited) { app.section.on = true; sectionDefaults(); app.section.inited = true; }
+    clampSection(); view3d.applySection(); syncSectionUI();
+  };
   bindOpt('#optFollow', 'follow');
   view2d.showRapids = view3d.showRapids = app.settings.rapids;
   view2d.showToolWidth = app.settings.width;
@@ -361,6 +482,8 @@
   function switchMode(mode) {
     const prev = app.settings.mode;
     setMode(mode, true);
+    app._latheStock = null; app._autoBox = null;
+    app.onModeChangedSection();
     // lathe and mill programs are not interchangeable: load an example when switching to/from lathe
     if ((prev === 'lathe') !== (mode === 'lathe')) {
       const ex = examplesFor(mode)[0];
@@ -440,8 +563,12 @@
       app.t += dt * app.settings.speed;
       if (app.t >= app.result.totalTime) { app.t = app.result.totalTime; setPlaying(false); }
     }
+    if (view3d.autoRotate && view3d.ok && app.settings.view !== '2d' && view3d.orbit.pointers.size === 0) {
+      const axis = app.settings.mode === 'lathe' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+      view3d.orbit.spin(axis, dt * 0.5);
+    }
     frame(false);
-    if (app.playing || app.needCarve) kick();
+    if (app.playing || app.needCarve || view3d.autoRotate) kick();
   }
 
   function frame(force, noScroll) {
@@ -815,6 +942,9 @@
     const ex = examplesFor(app.settings.mode)[0];
     setCode(ex.make(), ex.name + extFor(app.settings.mode));
   }
+  applyOrbitMode();
+  applyPartOnly();
+  if (app.settings.mode === 'lathe') app.onModeChangedSection();
   view3d.view('iso');
   frame(true);
 })();
