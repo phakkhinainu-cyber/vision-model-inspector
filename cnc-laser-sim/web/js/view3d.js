@@ -188,7 +188,7 @@
         etex.dispose(); pm.dispose();
       } catch (e) { /* fall back to plain lights */ }
       this.renderer.toneMapping = T.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.05;
+      this.renderer.toneMappingExposure = 1.0;
       this.scene.add(new T.HemisphereLight(0xffffff, 0x334155, 0.55));
       const dl = new T.DirectionalLight(0xffffff, 1.4);
       dl.position.set(1, -1.5, 2);
@@ -240,6 +240,7 @@
     }
 
     clearGroup(g) {
+      this.matGen = (this.matGen || 0) + 1;
       while (g.children.length) {
         const c = g.children.pop();
         c.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); });
@@ -390,7 +391,7 @@
       const pmKey = this.app.getMaterial().color;
       if (this.hmMatKey !== pmKey) { this.hmMatKey = pmKey; hm.dirty.d3 = 'all'; }
       const d = hm.takeDirty('d3');
-      if (!d) return;
+      if (!d && !this.hmFirst) return; // a freshly built mesh is always filled in completely
       const geo = this.hmMesh.geometry;
       const pa = geo.attributes.position, ca = geo.attributes.color, na = geo.attributes.normal;
       const pos = pa.array, col = ca.array, nor = na.array;
@@ -671,7 +672,7 @@
 
     latheMaterial() {
       const pm = this.app.getMaterial();
-      return this.surfaceMaterial({ color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough, side: T.FrontSide, flatShading: true,
+      return this.surfaceMaterial({ color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough, side: T.FrontSide,
         transparent: pm.opacity < 1, opacity: pm.opacity }, pm);
     }
 
@@ -802,6 +803,7 @@
         this.stockGroup.add(mesh);
         return mesh;
       };
+      this.matGen = (this.matGen || 0) + 1;
       this.cncPiece = mk(piece);
       this.cncSlug = mk(slug);
       const thick = Math.max(0.1, hm.top - hm.bottom);
@@ -812,6 +814,22 @@
       }
       this.applySection();
       this.needsDraw = true;
+    }
+
+    // 'ลดแสงสะท้อน' (on by default): metals become satin instead of mirror-like, so bright
+    // reflections and stripes do not tire the eyes. Applies to every mode.
+    tameMaterials() {
+      const soft = this.app.settings.softReflect !== false;
+      this.scene.traverse((o) => {
+        const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        for (const m of ms) {
+          if (!m.isMeshStandardMaterial) continue;
+          if (!m.userData.orig) m.userData.orig = { r: m.roughness, mt: m.metalness, e: m.envMapIntensity };
+          const g = m.userData.orig;
+          if (soft) { m.roughness = Math.max(g.r, 0.62); m.metalness = Math.min(g.mt, 0.5); m.envMapIntensity = 0.4; }
+          else { m.roughness = g.r; m.metalness = g.mt; m.envMapIntensity = g.e; }
+        }
+      });
     }
 
     stepAnimation(now) {
@@ -867,16 +885,38 @@
         inner = [[box.min[0], (ls.bore || 0) / 2], [box.max[0], (ls.bore || 0) / 2]];
       }
       // closed section loop (z, r): along outer then back along inner
-      const loop = outer.concat(inner.slice().reverse());
-      const pts = [];
-      for (const p of loop) {
-        const q = new T.Vector2(Math.max(0, p[1]), p[0]);
-        const last = pts[pts.length - 1];
-        if (!last || Math.abs(last.x - q.x) > 1e-5 || Math.abs(last.y - q.y) > 1e-5) pts.push(q);
+      const loop = [];
+      for (const p of outer.concat(inner.slice().reverse())) {
+        const q = [p[0], Math.max(0, p[1])];
+        const last = loop[loop.length - 1];
+        if (!last || Math.abs(last[0] - q[0]) > 1e-5 || Math.abs(last[1] - q[1]) > 1e-5) loop.push(q);
       }
-      if (pts.length < 3) return;
-      pts.push(pts[0].clone());
-      const geo = new T.LatheGeometry(pts, 96);
+      if (loop.length < 3) return;
+      loop.push(loop[0].slice());
+      // revolve: every profile segment gets its own ring of vertices and normal, so surfaces
+      // are smooth around the axis and edges between segments stay crisp
+      const N = 128, pos = [], nor = [], idx = [];
+      const sn = [], cs = [];
+      for (let j = 0; j <= N; j++) { const a = (j / N) * Math.PI * 2; sn.push(Math.sin(a)); cs.push(Math.cos(a)); }
+      for (let k = 0; k < loop.length - 1; k++) {
+        const p = loop[k], q = loop[k + 1];
+        const dz = q[0] - p[0], dr = q[1] - p[1], len = Math.hypot(dz, dr);
+        if (len < 1e-6 || (p[1] < 1e-6 && q[1] < 1e-6)) continue;
+        const nz = -dr / len, nr = dz / len;
+        const base = pos.length / 3;
+        for (let j = 0; j <= N; j++) {
+          pos.push(p[1] * sn[j], p[0], p[1] * cs[j], q[1] * sn[j], q[0], q[1] * cs[j]);
+          nor.push(nr * sn[j], nz, nr * cs[j], nr * sn[j], nz, nr * cs[j]);
+        }
+        for (let j = 0; j < N; j++) {
+          const a = base + 2 * j, b = a + 2, d = a + 1, c = a + 3;
+          idx.push(a, b, d, c, d, b);
+        }
+      }
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+      geo.setIndex(idx);
       const mesh = new T.Mesh(geo, this.latheMaterial());
       mesh.rotation.z = -Math.PI / 2;
       this.latheGroup.add(mesh);
@@ -1117,6 +1157,8 @@
       const want = busy ? Math.min(this.lowDpr, this.idleDpr) : this.idleDpr;
       if (Math.abs(want - this.curDpr) > 0.01) { this.renderer.setPixelRatio(want); this.curDpr = want; }
       this.stepAnimation(now);
+      const tk = (this.app.settings.softReflect !== false ? 's' : 'g') + (this.matGen || 0);
+      if (tk !== this.tameKey) { this.tameMaterials(); this.tameKey = tk; }
       this.renderer.render(this.scene, this.camera);
       this.needsDraw = false;
     }
@@ -1124,6 +1166,7 @@
     toPNG() {
       this.needsDraw = true;
       if (this.curDpr !== this.idleDpr) { this.renderer.setPixelRatio(this.idleDpr); this.curDpr = this.idleDpr; }
+      this.tameMaterials();
       this.renderer.render(this.scene, this.camera); // read back in the same task, no preserved buffer needed
       return this.renderer.domElement.toDataURL('image/png');
     }

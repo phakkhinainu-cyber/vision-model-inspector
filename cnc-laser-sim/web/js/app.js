@@ -20,7 +20,7 @@
     latheTools: '1:turn, 2:turn, 3:groove:3, 4:drill:20, 5:bore, 6:thread',
     partOnly: false, orbitMode: 'free',
     materials: { cnc: { key: 'wood', color: '' }, laser: { key: 'plywood', color: '' }, lathe: { key: 'steel', color: '' } },
-    laserSep: 'lift', quality: 'auto', settingsVersion: 4
+    laserSep: 'lift', quality: 'auto', softReflect: true, settingsVersion: 4
   };
 
   const THEMES = {
@@ -478,6 +478,14 @@
     if (open) renderMatPop();
   });
   $('#matClose').addEventListener('click', () => { matPop.classList.add('hidden'); btnColor.classList.remove('on'); });
+  const optSoft = $('#optSoft');
+  optSoft.checked = app.settings.softReflect !== false;
+  optSoft.addEventListener('change', () => {
+    app.settings.softReflect = optSoft.checked;
+    persistSettings();
+    if (view3d.ok) view3d.needsDraw = true;
+    frame(true);
+  });
 
   btnRot.addEventListener('click', () => {
     view3d.autoRotate = !view3d.autoRotate;

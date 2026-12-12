@@ -190,6 +190,7 @@ button.tgl.on { background: var(--accent); border-color: var(--accent); color: #
 #matSwatches i.on { outline: 2px solid var(--accent); outline-offset: 1px; }
 #matColor { width: 40px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
 .mathint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.matsoft { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; }
 
 /* player */
 .player { display: flex; align-items: center; gap: 6px; padding: 8px; background: var(--panel); border-top: 1px solid var(--line); }
@@ -364,6 +365,7 @@ body.mode-lathe .notlathe { display: none !important; }
         <div class="sp-head"><b>🎨 วัสดุและสีชิ้นงาน</b><button type="button" id="matClose">✕</button></div>
         <div class="matlist" id="matList"></div>
         <div class="matcustom"><span>สีเอง:</span><span id="matSwatches"></span><input type="color" id="matColor" title="เลือกสีเอง"></div>
+        <label class="matsoft"><input type="checkbox" id="optSoft" checked> ลดแสงสะท้อน (สบายตา) – ใช้กับทุกโหมด</label>
         <div class="mathint" id="matHint"></div>
       </div>
       <div class="secpanel hidden" id="secPanel">
@@ -1693,6 +1695,25 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   // ---------------------------------------------------------------------------
+  function simplifyPolyline(pts, tol) {
+    if (pts.length < 3) return pts;
+    const keep = new Uint8Array(pts.length);
+    keep[0] = keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop();
+      const [x1, y1] = pts[a], [x2, y2] = pts[b];
+      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy);
+      let md = 0, mi = -1;
+      for (let i = a + 1; i < b; i++) {
+        const d = L < 1e-12 ? Math.hypot(pts[i][0] - x1, pts[i][1] - y1) : Math.abs(dy * pts[i][0] - dx * pts[i][1] + x2 * y1 - y2 * x1) / L;
+        if (d > md) { md = d; mi = i; }
+      }
+      if (md > tol && mi > 0) { keep[mi] = 1; stack.push([a, mi], [mi, b]); }
+    }
+    return pts.filter((_, i) => keep[i]);
+  }
+
   class LatheSim {
     // stock: {D, L, face, bore}; tools: table from parseToolTable; nose, edge, drillD defaults
     constructor(stock, cfg) {
@@ -1807,17 +1828,19 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
 
     // simplified outline for drawing: arrays of [z, r]
-    outline() {
-      const outer = [], inner = [];
-      let prevO = NaN, prevI = NaN;
-      for (let i = 0; i < this.n; i++) {
-        const z0 = this.zMin + i * this.dz, z1 = z0 + this.dz;
-        const o = this.rOut[i], ri = this.rIn[i];
-        if (!(Math.abs(o - prevO) <= 1e-4)) { if (i) outer.push([z0, prevO]); outer.push([z0, o]); prevO = o; }
-        if (!(Math.abs(ri - prevI) <= 1e-4)) { if (i) inner.push([z0, prevI]); inner.push([z0, ri]); prevI = ri; }
-        if (i === this.n - 1) { outer.push([z1, o]); inner.push([z1, ri]); }
-      }
-      return { outer, inner };
+    // Outer and inner profile as [z, r] polylines. Cell values are joined at cell centres
+    // and simplified (Ramer-Douglas-Peucker, 0.02 mm), so a taper is one smooth line instead
+    // of thousands of tiny steps (which showed as stripes), while shoulders, grooves and
+    // threads stay sharp.
+    outline(tol) {
+      tol = tol === undefined ? 0.02 : tol;
+      const mk = (arr) => {
+        const pts = [[this.zMin, arr[0]]];
+        for (let i = 0; i < this.n; i++) pts.push([this.zMin + (i + 0.5) * this.dz, arr[i]]);
+        pts.push([this.zMin + this.n * this.dz, arr[this.n - 1]]);
+        return simplifyPolyline(pts, tol);
+      };
+      return { outer: mk(this.rOut), inner: mk(this.rIn) };
     }
 
     volumeRemoved() {
@@ -3153,7 +3176,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         etex.dispose(); pm.dispose();
       } catch (e) { /* fall back to plain lights */ }
       this.renderer.toneMapping = T.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.05;
+      this.renderer.toneMappingExposure = 1.0;
       this.scene.add(new T.HemisphereLight(0xffffff, 0x334155, 0.55));
       const dl = new T.DirectionalLight(0xffffff, 1.4);
       dl.position.set(1, -1.5, 2);
@@ -3205,6 +3228,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
 
     clearGroup(g) {
+      this.matGen = (this.matGen || 0) + 1;
       while (g.children.length) {
         const c = g.children.pop();
         c.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); });
@@ -3355,7 +3379,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       const pmKey = this.app.getMaterial().color;
       if (this.hmMatKey !== pmKey) { this.hmMatKey = pmKey; hm.dirty.d3 = 'all'; }
       const d = hm.takeDirty('d3');
-      if (!d) return;
+      if (!d && !this.hmFirst) return; // a freshly built mesh is always filled in completely
       const geo = this.hmMesh.geometry;
       const pa = geo.attributes.position, ca = geo.attributes.color, na = geo.attributes.normal;
       const pos = pa.array, col = ca.array, nor = na.array;
@@ -3636,7 +3660,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     latheMaterial() {
       const pm = this.app.getMaterial();
-      return this.surfaceMaterial({ color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough, side: T.FrontSide, flatShading: true,
+      return this.surfaceMaterial({ color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough, side: T.FrontSide,
         transparent: pm.opacity < 1, opacity: pm.opacity }, pm);
     }
 
@@ -3767,6 +3791,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         this.stockGroup.add(mesh);
         return mesh;
       };
+      this.matGen = (this.matGen || 0) + 1;
       this.cncPiece = mk(piece);
       this.cncSlug = mk(slug);
       const thick = Math.max(0.1, hm.top - hm.bottom);
@@ -3777,6 +3802,22 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
       this.applySection();
       this.needsDraw = true;
+    }
+
+    // 'ลดแสงสะท้อน' (on by default): metals become satin instead of mirror-like, so bright
+    // reflections and stripes do not tire the eyes. Applies to every mode.
+    tameMaterials() {
+      const soft = this.app.settings.softReflect !== false;
+      this.scene.traverse((o) => {
+        const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        for (const m of ms) {
+          if (!m.isMeshStandardMaterial) continue;
+          if (!m.userData.orig) m.userData.orig = { r: m.roughness, mt: m.metalness, e: m.envMapIntensity };
+          const g = m.userData.orig;
+          if (soft) { m.roughness = Math.max(g.r, 0.62); m.metalness = Math.min(g.mt, 0.5); m.envMapIntensity = 0.4; }
+          else { m.roughness = g.r; m.metalness = g.mt; m.envMapIntensity = g.e; }
+        }
+      });
     }
 
     stepAnimation(now) {
@@ -3832,16 +3873,38 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         inner = [[box.min[0], (ls.bore || 0) / 2], [box.max[0], (ls.bore || 0) / 2]];
       }
       // closed section loop (z, r): along outer then back along inner
-      const loop = outer.concat(inner.slice().reverse());
-      const pts = [];
-      for (const p of loop) {
-        const q = new T.Vector2(Math.max(0, p[1]), p[0]);
-        const last = pts[pts.length - 1];
-        if (!last || Math.abs(last.x - q.x) > 1e-5 || Math.abs(last.y - q.y) > 1e-5) pts.push(q);
+      const loop = [];
+      for (const p of outer.concat(inner.slice().reverse())) {
+        const q = [p[0], Math.max(0, p[1])];
+        const last = loop[loop.length - 1];
+        if (!last || Math.abs(last[0] - q[0]) > 1e-5 || Math.abs(last[1] - q[1]) > 1e-5) loop.push(q);
       }
-      if (pts.length < 3) return;
-      pts.push(pts[0].clone());
-      const geo = new T.LatheGeometry(pts, 96);
+      if (loop.length < 3) return;
+      loop.push(loop[0].slice());
+      // revolve: every profile segment gets its own ring of vertices and normal, so surfaces
+      // are smooth around the axis and edges between segments stay crisp
+      const N = 128, pos = [], nor = [], idx = [];
+      const sn = [], cs = [];
+      for (let j = 0; j <= N; j++) { const a = (j / N) * Math.PI * 2; sn.push(Math.sin(a)); cs.push(Math.cos(a)); }
+      for (let k = 0; k < loop.length - 1; k++) {
+        const p = loop[k], q = loop[k + 1];
+        const dz = q[0] - p[0], dr = q[1] - p[1], len = Math.hypot(dz, dr);
+        if (len < 1e-6 || (p[1] < 1e-6 && q[1] < 1e-6)) continue;
+        const nz = -dr / len, nr = dz / len;
+        const base = pos.length / 3;
+        for (let j = 0; j <= N; j++) {
+          pos.push(p[1] * sn[j], p[0], p[1] * cs[j], q[1] * sn[j], q[0], q[1] * cs[j]);
+          nor.push(nr * sn[j], nz, nr * cs[j], nr * sn[j], nz, nr * cs[j]);
+        }
+        for (let j = 0; j < N; j++) {
+          const a = base + 2 * j, b = a + 2, d = a + 1, c = a + 3;
+          idx.push(a, b, d, c, d, b);
+        }
+      }
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+      geo.setIndex(idx);
       const mesh = new T.Mesh(geo, this.latheMaterial());
       mesh.rotation.z = -Math.PI / 2;
       this.latheGroup.add(mesh);
@@ -4082,6 +4145,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       const want = busy ? Math.min(this.lowDpr, this.idleDpr) : this.idleDpr;
       if (Math.abs(want - this.curDpr) > 0.01) { this.renderer.setPixelRatio(want); this.curDpr = want; }
       this.stepAnimation(now);
+      const tk = (this.app.settings.softReflect !== false ? 's' : 'g') + (this.matGen || 0);
+      if (tk !== this.tameKey) { this.tameMaterials(); this.tameKey = tk; }
       this.renderer.render(this.scene, this.camera);
       this.needsDraw = false;
     }
@@ -4089,6 +4154,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     toPNG() {
       this.needsDraw = true;
       if (this.curDpr !== this.idleDpr) { this.renderer.setPixelRatio(this.idleDpr); this.curDpr = this.idleDpr; }
+      this.tameMaterials();
       this.renderer.render(this.scene, this.camera); // read back in the same task, no preserved buffer needed
       return this.renderer.domElement.toDataURL('image/png');
     }
@@ -4801,7 +4867,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     latheTools: '1:turn, 2:turn, 3:groove:3, 4:drill:20, 5:bore, 6:thread',
     partOnly: false, orbitMode: 'free',
     materials: { cnc: { key: 'wood', color: '' }, laser: { key: 'plywood', color: '' }, lathe: { key: 'steel', color: '' } },
-    laserSep: 'lift', quality: 'auto', settingsVersion: 4
+    laserSep: 'lift', quality: 'auto', softReflect: true, settingsVersion: 4
   };
 
   const THEMES = {
@@ -5259,6 +5325,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (open) renderMatPop();
   });
   $('#matClose').addEventListener('click', () => { matPop.classList.add('hidden'); btnColor.classList.remove('on'); });
+  const optSoft = $('#optSoft');
+  optSoft.checked = app.settings.softReflect !== false;
+  optSoft.addEventListener('change', () => {
+    app.settings.softReflect = optSoft.checked;
+    persistSettings();
+    if (view3d.ok) view3d.needsDraw = true;
+    frame(true);
+  });
 
   btnRot.addEventListener('click', () => {
     view3d.autoRotate = !view3d.autoRotate;

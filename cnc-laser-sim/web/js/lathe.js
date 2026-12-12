@@ -533,6 +533,25 @@
   }
 
   // ---------------------------------------------------------------------------
+  function simplifyPolyline(pts, tol) {
+    if (pts.length < 3) return pts;
+    const keep = new Uint8Array(pts.length);
+    keep[0] = keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop();
+      const [x1, y1] = pts[a], [x2, y2] = pts[b];
+      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy);
+      let md = 0, mi = -1;
+      for (let i = a + 1; i < b; i++) {
+        const d = L < 1e-12 ? Math.hypot(pts[i][0] - x1, pts[i][1] - y1) : Math.abs(dy * pts[i][0] - dx * pts[i][1] + x2 * y1 - y2 * x1) / L;
+        if (d > md) { md = d; mi = i; }
+      }
+      if (md > tol && mi > 0) { keep[mi] = 1; stack.push([a, mi], [mi, b]); }
+    }
+    return pts.filter((_, i) => keep[i]);
+  }
+
   class LatheSim {
     // stock: {D, L, face, bore}; tools: table from parseToolTable; nose, edge, drillD defaults
     constructor(stock, cfg) {
@@ -647,17 +666,19 @@
     }
 
     // simplified outline for drawing: arrays of [z, r]
-    outline() {
-      const outer = [], inner = [];
-      let prevO = NaN, prevI = NaN;
-      for (let i = 0; i < this.n; i++) {
-        const z0 = this.zMin + i * this.dz, z1 = z0 + this.dz;
-        const o = this.rOut[i], ri = this.rIn[i];
-        if (!(Math.abs(o - prevO) <= 1e-4)) { if (i) outer.push([z0, prevO]); outer.push([z0, o]); prevO = o; }
-        if (!(Math.abs(ri - prevI) <= 1e-4)) { if (i) inner.push([z0, prevI]); inner.push([z0, ri]); prevI = ri; }
-        if (i === this.n - 1) { outer.push([z1, o]); inner.push([z1, ri]); }
-      }
-      return { outer, inner };
+    // Outer and inner profile as [z, r] polylines. Cell values are joined at cell centres
+    // and simplified (Ramer-Douglas-Peucker, 0.02 mm), so a taper is one smooth line instead
+    // of thousands of tiny steps (which showed as stripes), while shoulders, grooves and
+    // threads stay sharp.
+    outline(tol) {
+      tol = tol === undefined ? 0.02 : tol;
+      const mk = (arr) => {
+        const pts = [[this.zMin, arr[0]]];
+        for (let i = 0; i < this.n; i++) pts.push([this.zMin + (i + 0.5) * this.dz, arr[i]]);
+        pts.push([this.zMin + this.n * this.dz, arr[this.n - 1]]);
+        return simplifyPolyline(pts, tol);
+      };
+      return { outer: mk(this.rOut), inner: mk(this.rIn) };
     }
 
     volumeRemoved() {
