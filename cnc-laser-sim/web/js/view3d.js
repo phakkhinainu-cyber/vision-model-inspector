@@ -826,7 +826,7 @@
           if (!m.isMeshStandardMaterial) continue;
           if (!m.userData.orig) m.userData.orig = { r: m.roughness, mt: m.metalness, e: m.envMapIntensity };
           const g = m.userData.orig;
-          if (soft) { m.roughness = Math.max(g.r, 0.62); m.metalness = Math.min(g.mt, 0.5); m.envMapIntensity = 0.4; }
+          if (soft) { m.roughness = Math.max(g.r, 0.6); m.metalness = Math.min(g.mt, 0.3); m.envMapIntensity = 0.75; }
           else { m.roughness = g.r; m.metalness = g.mt; m.envMapIntensity = g.e; }
         }
       });
@@ -868,6 +868,7 @@
       this.latheGroup = new T.Group();
       this.stockGroup.add(this.latheGroup);
       this.latheVersion = -1;
+      this.latheMesh = null; this.latheKey = null;
       this.updateLatheMesh(true);
     }
 
@@ -876,7 +877,6 @@
       const sim = this.app.latheSim;
       if (!force && sim && sim.version === this.latheVersion) return;
       this.latheVersion = sim ? sim.version : -2;
-      this.clearGroup(this.latheGroup);
       let outer, inner;
       if (sim) ({ outer, inner } = sim.outline());
       else {
@@ -893,6 +893,10 @@
       }
       if (loop.length < 3) return;
       loop.push(loop[0].slice());
+      // most updates during playback do not change the simplified profile: then nothing to do
+      const key = loop.map((p) => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(';');
+      if (!force && key === this.latheKey && this.latheMesh) return;
+      this.latheKey = key;
       // revolve: every profile segment gets its own ring of vertices and normal, so surfaces
       // are smooth around the axis and edges between segments stay crisp
       const N = 128, pos = [], nor = [], idx = [];
@@ -917,9 +921,20 @@
       geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
       geo.setIndex(idx);
+      if (this.latheMesh && !force) {
+        // keep mesh, material and section cap; swap only the shape
+        const old = this.latheMesh.geometry;
+        this.latheMesh.geometry = geo;
+        if (this.latheMesh.userData.cap) this.latheMesh.userData.cap.geometry = geo;
+        old.dispose();
+        this.needsDraw = true;
+        return;
+      }
+      this.clearGroup(this.latheGroup);
       const mesh = new T.Mesh(geo, this.latheMaterial());
       mesh.rotation.z = -Math.PI / 2;
       this.latheGroup.add(mesh);
+      this.latheMesh = mesh;
       this.applySection();
       this.needsDraw = true;
     }
