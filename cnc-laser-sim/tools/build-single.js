@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const web = path.join(__dirname, '..', 'web');
-const out = process.argv[2] || path.join(__dirname, '..', 'release', 'CNC-Laser-Sim.html');
+const out = process.argv[2] || path.join(__dirname, '..', 'release', 'G-code-Sim-3D.html');
 let html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
 const icon = 'data:image/png;base64,' + fs.readFileSync(path.join(web, 'icons', 'icon-192.png')).toString('base64');
 html = html.replace(/<link rel="manifest"[^>]*>\n?/, '');

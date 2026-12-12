@@ -1,7 +1,7 @@
 {
-  "name": "CNC & Laser G-code Simulator",
-  "short_name": "CNC Laser Sim",
-  "description": "จำลอง G-code สำหรับ CNC และเลเซอร์ ดู 2D/3D ใช้งานออฟไลน์",
+  "name": "G-code Sim 3D – จำลองงานกัด กลึง เลเซอร์",
+  "short_name": "G-code Sim",
+  "description": "จำลอง G-code งานกัด CNC งานกลึง CNC และงานเลเซอร์ ดู 2D/3D ใช้งานออฟไลน์",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

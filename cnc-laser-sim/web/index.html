@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
-<meta name="description" content="จำลอง G-code สำหรับเครื่อง CNC และเลเซอร์ ดูได้ทั้ง 2D และ 3D ใช้งานออฟไลน์ได้">
-<title>CNC & Laser G-code Simulator</title>
-<meta name="claude:search" content="A G-code simulator for CNC milling, CNC lathe turning and laser cutting, with 2D and 3D views of the toolpath and a simulated workpiece. Load or write G-code, play it back, rotate, zoom and section the part, and see machined, turned or laser-burned material. Also known as a CNC toolpath viewer, NC code checker or laser cut preview.">
+<meta name="description" content="G-code Sim 3D – จำลอง G-code งานกัด CNC งานกลึง CNC และงานตัด/แกะเลเซอร์ ดูได้ทั้ง 2D และ 3D พร้อมจำลองเนื้อชิ้นงาน ใช้งานออฟไลน์ได้">
+<meta name="apple-mobile-web-app-title" content="G-code Sim">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>G-code Sim 3D – จำลองงานกัด กลึง เลเซอร์</title>
+<meta name="claude:search" content="A G-code simulator for CNC milling, CNC lathe turning and laser cutting, with 2D and 3D views of the toolpath and a simulated workpiece. Load or write G-code, play it back, rotate, zoom and section the part, and see machined, turned or laser-burned material. Named G-code Sim 3D; also known as a CNC toolpath viewer, NC code checker, lathe simulator or laser cut preview.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -14,7 +17,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icons/icon-192.png" alt=""><span>CNC &amp; Laser <b>Sim</b></span></div>
+  <div class="brand"><img src="icons/icon-192.png" alt=""><span><em>G-code <b>Sim 3D</b></em><small>กัด · กลึง · เลเซอร์</small></span></div>
   <div class="seg" id="modeSeg" role="tablist" aria-label="โหมดเครื่อง">
     <button data-mode="cnc" class="on" title="เครื่องกัด CNC">⚙️ CNC</button>
     <button data-mode="laser" title="เครื่องตัด/แกะเลเซอร์">🔥 เลเซอร์</button>

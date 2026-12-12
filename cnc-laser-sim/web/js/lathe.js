@@ -832,7 +832,7 @@
     const f3 = (v) => String(Math.round(v * 1000) / 1000);
     const L = [];
     const D = o.stockD;
-    L.push('O1000 (เพลาขั้นบันได – สร้างโดย CNC & Laser Simulator)');
+    L.push('O1000 (เพลาขั้นบันได – สร้างโดย G-code Sim 3D)');
     L.push('(ชิ้นงาน Ø' + f3(D) + ', ส่วน: ' + o.segs.map((s) => 'Ø' + s[0] + 'x' + s[1]).join(' / ') + ')');
     L.push('G21 G40 G99', 'G28 U0 W0', 'T0101 (มีดกลึงหยาบ)', 'G50 S' + f3(o.maxRpm), 'G96 S' + f3(o.css) + ' M03');
     L.push('G00 X' + f3(D + 4) + ' Z2 M08');

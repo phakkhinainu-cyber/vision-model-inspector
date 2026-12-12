@@ -47,6 +47,9 @@ input[type=checkbox] { accent-color: var(--accent); }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
 .brand img { width: 28px; height: 28px; border-radius: 6px; }
 .brand b { color: var(--accent); }
+.brand span { display: flex; flex-direction: column; line-height: 1.1; }
+.brand em { font-style: normal; white-space: nowrap; }
+.brand small { font-size: 11px; font-weight: 500; color: var(--muted); letter-spacing: .02em; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; background: transparent; padding: 6px 12px; }
 .seg button + button { border-left: 1px solid var(--line); }

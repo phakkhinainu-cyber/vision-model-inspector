@@ -1,4 +1,4 @@
-# CNC & Laser G-code Simulator
+# G-code Sim 3D – จำลองงานกัด CNC · กลึง CNC · ตัดเลเซอร์
 
 โปรแกรมจำลอง G-code สำหรับ **เครื่องกัด CNC**, **เครื่องกลึง CNC** และ **เครื่องตัด/แกะเลเซอร์** ดูได้ทั้ง **2D และ 3D**
 ทำงาน **ออฟไลน์ 100%** (ไม่ต้องใช้อินเทอร์เน็ต) และใช้ได้ทุกเครื่อง
@@ -7,8 +7,8 @@
 
 | อุปกรณ์ | ไฟล์ | วิธีใช้ |
 |---|---|---|
-| Android 5.0 ขึ้นไป | `release/CNC-Laser-Sim.apk` | คัดลอกลงมือถือ → แตะเพื่อติดตั้ง (ต้องอนุญาต "ติดตั้งแอปจากแหล่งที่ไม่รู้จัก") |
-| Windows / macOS / Linux / ChromeOS | `release/CNC-Laser-Sim.html` | ดับเบิลคลิกเปิดด้วย Chrome, Edge, Firefox หรือ Safari ได้เลย (ไฟล์เดียวจบ) |
+| Android 5.0 ขึ้นไป | `release/G-code-Sim-3D.apk` | คัดลอกลงมือถือ → แตะเพื่อติดตั้ง (ต้องอนุญาต "ติดตั้งแอปจากแหล่งที่ไม่รู้จัก") |
+| Windows / macOS / Linux / ChromeOS | `release/G-code-Sim-3D.html` | ดับเบิลคลิกเปิดด้วย Chrome, Edge, Firefox หรือ Safari ได้เลย (ไฟล์เดียวจบ) |
 | iPhone / iPad (ไม่ต้องล็อกอิน) | **https://phakkhinainu-cyber.github.io/vision-model-inspector/cnc-laser-sim/web/** | เปิดใน Safari → แชร์ → "เพิ่มไปยังหน้าจอโฮม" ครั้งแรกต้องออนไลน์ หลังจากนั้นใช้ออฟไลน์ได้ จำค่าตั้งและโค้ดล่าสุดได้ (ต้องเปิด GitHub Pages ของ repo ก่อน – ดูหัวข้อด้านล่าง) · iOS เปิดไฟล์ `.html` จากแอป Files แบบพรีวิวซึ่งไม่รัน JavaScript จึงต้องใช้ลิงก์เว็บ |
 
 ## ความสามารถ

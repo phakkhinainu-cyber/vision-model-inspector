@@ -190,7 +190,7 @@
     // job: {cuts:[poly], fills:[[p0,p1]], power, fillPower, speed, fillSpeed, passes, maxS, dynamic, air, name, zStep}
     const S = (pct) => f3(Math.round(job.maxS * pct / 100));
     const L = [];
-    L.push('; ' + (job.name || 'Laser job') + ' – สร้างโดย CNC & Laser Simulator');
+    L.push('; ' + (job.name || 'Laser job') + ' – สร้างโดย G-code Sim 3D');
     L.push('; โหมดเลเซอร์ (GRBL $32=1) ' + (job.dynamic ? 'M4 ปรับกำลังตามความเร็ว' : 'M3 กำลังคงที่'));
     L.push('G21 G90 G17');
     L.push('G0 X0 Y0');
@@ -231,7 +231,7 @@
   function cncGcode(job) {
     // job: {profiles:[poly], pockets:[{polys:[poly]}], depth, stepDown, feed, plunge, rpm, safeZ, toolDia, tabs, name}
     const L = [];
-    L.push('(' + (job.name || 'CNC job') + ' – สร้างโดย CNC & Laser Simulator)');
+    L.push('(' + (job.name || 'CNC job') + ' – สร้างโดย G-code Sim 3D)');
     L.push('(ทูล D' + f3(job.toolDia) + ' mm, ลึก ' + f3(job.depth) + ' mm, ลงทีละ ' + f3(job.stepDown) + ' mm)');
     L.push('G21 G90 G17 G94');
     L.push('T1 M6');
