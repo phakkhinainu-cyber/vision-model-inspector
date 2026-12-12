@@ -139,7 +139,7 @@
       this.scene = new T.Scene();
       this.camera = new T.PerspectiveCamera(45, 1, 0.1, 10000);
       this.camera.up.set(0, 0, 1);
-      this.orbit = new Orbit(this.camera, this.renderer.domElement, () => { this.needsDraw = true; });
+      this.orbit = new Orbit(this.camera, this.renderer.domElement, () => { this.needsDraw = true; if (this.app.requestRedraw) this.app.requestRedraw(); });
 
       this.scene.add(new T.HemisphereLight(0xffffff, 0x334155, 1.1));
       const dl = new T.DirectionalLight(0xffffff, 1.4);
@@ -552,7 +552,7 @@
       const chuck = new T.Group();
       const Rc = Math.max(R * 1.8, R + 20), Lc = Math.max(20, R * 0.9);
       const body = new T.Mesh(new T.CylinderGeometry(Rc, Rc, Lc, 48), new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.35 }));
-      body.rotation.z = -Math.PI / 2; body.position.x = zMin - Lc / 2;
+      body.rotation.z = -Math.PI / 2; body.position.x = zMin - Lc / 2 - 0.5; // small gap: avoid z-fighting with the stock end face
       chuck.add(body);
       const grip = Math.min(12, Math.max(6, R * 0.5));
       const jawH = Math.max(6, (Rc - R) * 0.7);

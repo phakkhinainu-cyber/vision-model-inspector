@@ -46,7 +46,7 @@
       this.invalidate();
     }
 
-    invalidate() { this.dirtyBase = true; this.progIndex = 0; this.needsDraw = true; }
+    invalidate() { this.dirtyBase = true; this.progIndex = 0; this.needsDraw = true; if (this.app.requestRedraw) this.app.requestRedraw(); }
 
     setResult(result, fit) {
       this.result = result;

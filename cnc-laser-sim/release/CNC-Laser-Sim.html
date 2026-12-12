@@ -137,6 +137,13 @@ button.tgl.on { background: var(--accent); border-color: var(--accent); color: #
 .v3tools button { background: var(--dro-bg); padding: 5px 9px; font-size: 12px; }
 .v3tools button.on { background: var(--accent); }
 .v3tools button span { margin-left: 5px; }
+.rotpad { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 30px); gap: 2px; margin-top: 2px; }
+.rotpad button { padding: 0; font-size: 15px; line-height: 1; background: var(--dro-bg); touch-action: none; user-select: none; -webkit-user-select: none; }
+.rotpad [data-rot=up] { grid-column: 2; grid-row: 1; }
+.rotpad [data-rot=left] { grid-column: 1; grid-row: 2; }
+.rotpad [data-rot=right] { grid-column: 3; grid-row: 2; }
+.rotpad [data-rot=down] { grid-column: 2; grid-row: 3; }
+.rothint { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); font-size: 11px; color: var(--muted); background: var(--dro-bg); padding: 3px 10px; border-radius: 10px; pointer-events: none; white-space: nowrap; opacity: .85; }
 .secpanel {
   position: absolute; right: 8px; bottom: 8px; width: min(360px, calc(100% - 16px)); z-index: 6;
   background: var(--dro-bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 13px;
@@ -229,6 +236,8 @@ body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; 
   .mobnav button.on { color: var(--accent); }
   .dro { font-size: 11px; padding: 4px 8px; }
   .v3tools button span { display: none; }
+  .rothint { display: none; }
+  .rotpad { grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 34px); }
   .v3tools button { font-size: 16px; padding: 6px 9px; }
   .secpanel { left: 6px; right: 6px; bottom: 6px; width: auto; padding: 5px 8px; font-size: 12px; }
   .sp-row { margin: 1px 0; gap: 6px; grid-template-columns: auto 1fr 62px auto; }
@@ -311,7 +320,14 @@ body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; 
         <div class="v3tools">
           <button class="tgl" id="btnAutoRot" title="หมุนดูชิ้นงานอัตโนมัติ (ใช้ได้ระหว่างเล่นจำลอง)">🔄<span>หมุนอัตโนมัติ</span></button>
           <button class="tgl" id="btnOrbitMode" title="สลับวิธีหมุนด้วยการลาก: อิสระทุกทิศ / รอบแกนตั้ง">🧭<span>หมุนอิสระ</span></button>
+          <div class="rotpad" title="หมุนมุมมองทีละ 15° (กดค้างเพื่อหมุนต่อเนื่อง) หรือลากบนภาพ 3D เพื่อหมุน">
+            <button type="button" data-rot="up" aria-label="หมุนขึ้น">▲</button>
+            <button type="button" data-rot="left" aria-label="หมุนซ้าย">⟲</button>
+            <button type="button" data-rot="right" aria-label="หมุนขวา">⟳</button>
+            <button type="button" data-rot="down" aria-label="หมุนลง">▼</button>
+          </div>
         </div>
+        <div class="rothint">ลากบนภาพเพื่อหมุน · สองนิ้ว/คลิกขวาเพื่อเลื่อน · บีบ/ล้อเมาส์เพื่อซูม</div>
       </div>
       <div class="secpanel hidden" id="secPanel">
         <div class="sp-head"><b id="secTitle" title="แตะเพื่อย่อ/ขยาย">✂️ ผ่าชิ้นงาน <i class="sp-caret">▾</i></b><span><button type="button" id="secReset" title="กลับค่าเริ่มต้น">รีเซ็ต</button> <button type="button" id="secHide" title="ปิดการผ่า">✕</button></span></div>
@@ -1969,7 +1985,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       this.invalidate();
     }
 
-    invalidate() { this.dirtyBase = true; this.progIndex = 0; this.needsDraw = true; }
+    invalidate() { this.dirtyBase = true; this.progIndex = 0; this.needsDraw = true; if (this.app.requestRedraw) this.app.requestRedraw(); }
 
     setResult(result, fit) {
       this.result = result;
@@ -2648,7 +2664,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       this.scene = new T.Scene();
       this.camera = new T.PerspectiveCamera(45, 1, 0.1, 10000);
       this.camera.up.set(0, 0, 1);
-      this.orbit = new Orbit(this.camera, this.renderer.domElement, () => { this.needsDraw = true; });
+      this.orbit = new Orbit(this.camera, this.renderer.domElement, () => { this.needsDraw = true; if (this.app.requestRedraw) this.app.requestRedraw(); });
 
       this.scene.add(new T.HemisphereLight(0xffffff, 0x334155, 1.1));
       const dl = new T.DirectionalLight(0xffffff, 1.4);
@@ -3061,7 +3077,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       const chuck = new T.Group();
       const Rc = Math.max(R * 1.8, R + 20), Lc = Math.max(20, R * 0.9);
       const body = new T.Mesh(new T.CylinderGeometry(Rc, Rc, Lc, 48), new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.35 }));
-      body.rotation.z = -Math.PI / 2; body.position.x = zMin - Lc / 2;
+      body.rotation.z = -Math.PI / 2; body.position.x = zMin - Lc / 2 - 0.5; // small gap: avoid z-fighting with the stock end face
       chuck.add(body);
       const grip = Math.min(12, Math.max(6, R * 0.5));
       const jawH = Math.max(6, (Rc - R) * 0.7);
@@ -4273,6 +4289,22 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   btnPart.addEventListener('click', () => { app.settings.partOnly = !app.settings.partOnly; persistSettings(); applyPartOnly(); frame(true); });
 
   const btnRot = $('#btnAutoRot'), btnOrbit = $('#btnOrbitMode');
+  // rotate buttons: 15 degrees per tap, repeat while held
+  const STEP_PX = (15 * Math.PI / 180) / 0.008;
+  $$('.rotpad button').forEach((b) => {
+    const dir = b.dataset.rot;
+    const step = () => {
+      if (!view3d.ok) return;
+      const o = view3d.orbit;
+      if (dir === 'left') o.rotate(-STEP_PX, 0); else if (dir === 'right') o.rotate(STEP_PX, 0);
+      else if (dir === 'up') o.rotate(0, STEP_PX); else o.rotate(0, -STEP_PX);
+      o.update();
+    };
+    let timer = null;
+    const stop = () => { clearInterval(timer); timer = null; };
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); step(); stop(); timer = setInterval(step, 120); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
+  });
   btnRot.addEventListener('click', () => {
     view3d.autoRotate = !view3d.autoRotate;
     btnRot.classList.toggle('on', view3d.autoRotate);
@@ -4485,6 +4517,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   let lastHmUpdate = 0;
   let rafPending = false;
   function kick() { if (!rafPending) { rafPending = true; requestAnimationFrame(loop); } }
+  // Views call this after the user rotates, zooms or pans. When the playback loop is not
+  // running nothing else would redraw, so draw one frame on the next animation frame.
+  let redrawPending = false;
+  app.requestRedraw = function () {
+    if (redrawPending) return;
+    redrawPending = true;
+    requestAnimationFrame(() => {
+      redrawPending = false;
+      if (!rafPending && app.result) frame(false, true);
+    });
+  };
   function loop(now) {
     rafPending = false;
     const dt = Math.min(0.1, (now - last) / 1000); last = now;

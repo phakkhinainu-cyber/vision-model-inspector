@@ -82,7 +82,14 @@
         <div class="v3tools">
           <button class="tgl" id="btnAutoRot" title="หมุนดูชิ้นงานอัตโนมัติ (ใช้ได้ระหว่างเล่นจำลอง)">🔄<span>หมุนอัตโนมัติ</span></button>
           <button class="tgl" id="btnOrbitMode" title="สลับวิธีหมุนด้วยการลาก: อิสระทุกทิศ / รอบแกนตั้ง">🧭<span>หมุนอิสระ</span></button>
+          <div class="rotpad" title="หมุนมุมมองทีละ 15° (กดค้างเพื่อหมุนต่อเนื่อง) หรือลากบนภาพ 3D เพื่อหมุน">
+            <button type="button" data-rot="up" aria-label="หมุนขึ้น">▲</button>
+            <button type="button" data-rot="left" aria-label="หมุนซ้าย">⟲</button>
+            <button type="button" data-rot="right" aria-label="หมุนขวา">⟳</button>
+            <button type="button" data-rot="down" aria-label="หมุนลง">▼</button>
+          </div>
         </div>
+        <div class="rothint">ลากบนภาพเพื่อหมุน · สองนิ้ว/คลิกขวาเพื่อเลื่อน · บีบ/ล้อเมาส์เพื่อซูม</div>
       </div>
       <div class="secpanel hidden" id="secPanel">
         <div class="sp-head"><b id="secTitle" title="แตะเพื่อย่อ/ขยาย">✂️ ผ่าชิ้นงาน <i class="sp-caret">▾</i></b><span><button type="button" id="secReset" title="กลับค่าเริ่มต้น">รีเซ็ต</button> <button type="button" id="secHide" title="ปิดการผ่า">✕</button></span></div>

@@ -126,6 +126,13 @@ button.tgl.on { background: var(--accent); border-color: var(--accent); color: #
 .v3tools button { background: var(--dro-bg); padding: 5px 9px; font-size: 12px; }
 .v3tools button.on { background: var(--accent); }
 .v3tools button span { margin-left: 5px; }
+.rotpad { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 30px); gap: 2px; margin-top: 2px; }
+.rotpad button { padding: 0; font-size: 15px; line-height: 1; background: var(--dro-bg); touch-action: none; user-select: none; -webkit-user-select: none; }
+.rotpad [data-rot=up] { grid-column: 2; grid-row: 1; }
+.rotpad [data-rot=left] { grid-column: 1; grid-row: 2; }
+.rotpad [data-rot=right] { grid-column: 3; grid-row: 2; }
+.rotpad [data-rot=down] { grid-column: 2; grid-row: 3; }
+.rothint { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); font-size: 11px; color: var(--muted); background: var(--dro-bg); padding: 3px 10px; border-radius: 10px; pointer-events: none; white-space: nowrap; opacity: .85; }
 .secpanel {
   position: absolute; right: 8px; bottom: 8px; width: min(360px, calc(100% - 16px)); z-index: 6;
   background: var(--dro-bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 13px;
@@ -218,6 +225,8 @@ body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; 
   .mobnav button.on { color: var(--accent); }
   .dro { font-size: 11px; padding: 4px 8px; }
   .v3tools button span { display: none; }
+  .rothint { display: none; }
+  .rotpad { grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 34px); }
   .v3tools button { font-size: 16px; padding: 6px 9px; }
   .secpanel { left: 6px; right: 6px; bottom: 6px; width: auto; padding: 5px 8px; font-size: 12px; }
   .sp-row { margin: 1px 0; gap: 6px; grid-template-columns: auto 1fr 62px auto; }

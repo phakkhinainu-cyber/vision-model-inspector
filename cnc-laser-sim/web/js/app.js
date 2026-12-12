@@ -344,6 +344,22 @@
   btnPart.addEventListener('click', () => { app.settings.partOnly = !app.settings.partOnly; persistSettings(); applyPartOnly(); frame(true); });
 
   const btnRot = $('#btnAutoRot'), btnOrbit = $('#btnOrbitMode');
+  // rotate buttons: 15 degrees per tap, repeat while held
+  const STEP_PX = (15 * Math.PI / 180) / 0.008;
+  $$('.rotpad button').forEach((b) => {
+    const dir = b.dataset.rot;
+    const step = () => {
+      if (!view3d.ok) return;
+      const o = view3d.orbit;
+      if (dir === 'left') o.rotate(-STEP_PX, 0); else if (dir === 'right') o.rotate(STEP_PX, 0);
+      else if (dir === 'up') o.rotate(0, STEP_PX); else o.rotate(0, -STEP_PX);
+      o.update();
+    };
+    let timer = null;
+    const stop = () => { clearInterval(timer); timer = null; };
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); step(); stop(); timer = setInterval(step, 120); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
+  });
   btnRot.addEventListener('click', () => {
     view3d.autoRotate = !view3d.autoRotate;
     btnRot.classList.toggle('on', view3d.autoRotate);
@@ -556,6 +572,17 @@
   let lastHmUpdate = 0;
   let rafPending = false;
   function kick() { if (!rafPending) { rafPending = true; requestAnimationFrame(loop); } }
+  // Views call this after the user rotates, zooms or pans. When the playback loop is not
+  // running nothing else would redraw, so draw one frame on the next animation frame.
+  let redrawPending = false;
+  app.requestRedraw = function () {
+    if (redrawPending) return;
+    redrawPending = true;
+    requestAnimationFrame(() => {
+      redrawPending = false;
+      if (!rafPending && app.result) frame(false, true);
+    });
+  };
   function loop(now) {
     rafPending = false;
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
