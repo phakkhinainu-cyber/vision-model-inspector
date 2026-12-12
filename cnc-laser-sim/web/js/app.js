@@ -9,7 +9,7 @@
   const DEFAULTS = {
     mode: 'cnc', theme: 'dark',
     rapidRate: 3000, defaultFeed: 500, homeZ: 50,
-    stockAuto: true, stockX: 0, stockY: 0, stockW: 100, stockH: 80, stockT: 12,
+    stockAuto: true, stockX: 0, stockY: 0, stockW: 100, stockH: 80, stockT: 10,
     material: 'wood', showStock: true,
     toolDia: 6, toolType: 'flat', vAngle: 90, simRes: 360,
     laserMaxS: 1000, kerf: 0.15, laserWatt: 10, sheetT: 3,
@@ -20,7 +20,7 @@
     latheTools: '1:turn, 2:turn, 3:groove:3, 4:drill:20, 5:bore, 6:thread',
     partOnly: false, orbitMode: 'free',
     materials: { cnc: { key: 'wood', color: '' }, laser: { key: 'plywood', color: '' }, lathe: { key: 'steel', color: '' } },
-    laserSep: 'lift', quality: 'auto', settingsVersion: 3
+    laserSep: 'lift', quality: 'auto', settingsVersion: 4
   };
 
   const THEMES = {
@@ -59,6 +59,11 @@
     if (legacy[app.settings.material]) app.settings.materials.cnc = { key: legacy[app.settings.material], color: '' };
     app.settings.simulate = true;
     app.settings.settingsVersion = 3;
+  }
+  if (app.settings.settingsVersion < 4) {
+    // stock thickness is now the real material thickness (a deep enough cut goes through)
+    if (app.settings.stockT === 12) app.settings.stockT = 10;
+    app.settings.settingsVersion = 4;
   }
   app.getMaterial = () => Materials.resolve(app.settings.mode, app.settings);
 
@@ -120,7 +125,7 @@
       minX = b.min[0]; minY = b.min[1]; maxX = b.max[0]; maxY = b.max[1];
     }
     const margin = laser ? 3 : s.toolDia / 2 + 3;
-    const thick = laser ? s.sheetT : Math.max(s.stockT, -minZ);
+    const thick = laser ? s.sheetT : s.stockT; // material thickness; cuts deeper than this go through
     app._autoBox = {
       min: [minX - margin, minY - margin, -Math.max(0.1, thick)],
       max: [maxX + margin, maxY + margin, 0]
@@ -270,6 +275,8 @@
     if (app.heightmap) {
       h += '<div class="sec">จำลองเนื้อวัสดุ</div>';
       h += row('เนื้อวัสดุที่ถูกกัด', '<span id="volOut">-</span>');
+      h += row('ชิ้นที่ตัดขาด', '<span id="partsOut">-</span>');
+      h += '<dt></dt><dd id="cutHint" style="color:var(--warn);font-size:12px"></dd>';
     }
     $('#stats').innerHTML = h;
   }
@@ -701,6 +708,28 @@
       if (finished || now - lastHmUpdate > 120) { view3d.updateHeightmapMesh(); lastHmUpdate = now; }
       if (!finished) kick();
       if (finished) { const v = $('#volOut'); if (v) v.textContent = (app.heightmap.volumeRemoved() / 1000).toFixed(2) + ' cm³'; }
+      // when the job is complete, pieces cut free by the end mill come out of the stock
+      const hm = app.heightmap;
+      let sep = null;
+      if (finished && atEnd && app.settings.laserSep !== 'inplace') {
+        if (hm.classify().count > 0) sep = app.settings.laserSep;
+      }
+      app.cncSeparated = sep;
+      view3d.setCncSeparated(sep);
+      if (finished && atEnd && hm.statVersion !== hm.version) {
+        hm.statVersion = hm.version;
+        const pc = hm.classify();
+        let minH = hm.top; for (let k = 0; k < hm.h.length; k++) if (hm.h[k] < minH) minH = hm.h[k];
+        const deep = hm.top - minH, thick = hm.top - hm.bottom;
+        const v = $('#partsOut'), hint = $('#cutHint');
+        if (v) v.textContent = pc.through ? pc.count + ' ชิ้น' + (pc.slugs ? ' (+ เศษในรู ' + pc.slugs + ')' : '') : 'ยังไม่ทะลุ';
+        let msg = '';
+        if (!pc.through) msg = 'กัดลึกสุด ' + deep.toFixed(2) + ' จากความหนา ' + thick.toFixed(2) + ' mm – ยังไม่ทะลุ';
+        else if (!pc.count) msg = 'กัดทะลุแล้ว แต่ชิ้นงานยังยึดกับแผ่น (มีแท็บ หรือรอบตัดยังไม่ครบ)';
+        if (hint) hint.textContent = msg;
+        if (pc.through && !pc.count) toast(msg + ' – ตัดแท็บออกเองหลังกัดเสร็จ', 5000);
+        else if (pc.count) toast('ตัดขาด ' + pc.count + ' ชิ้น' + (sep === 'lift' ? ' – ชิ้นงานหลุดออกจากแผ่นแล้ว' : ''), 3000);
+      }
     } else if (app.latheSim) {
       const finished = app.latheSim.carveTo(r.moves, doneIdx, atEnd ? null : pos, 8);
       app.needCarve = !finished;

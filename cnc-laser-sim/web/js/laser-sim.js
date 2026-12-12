@@ -7,6 +7,83 @@
 (function (global) {
   'use strict';
 
+  // Split a grid into the regions left between cut-through cells. A region's
+  // level is the number of cut lines crossed going from it to the edge
+  // (median of three rays): 0 = outer frame, odd = a cut-free piece,
+  // even >= 2 = a slug falling out of a hole in a piece. Used for laser and CNC.
+  function classifyRegions(nx, ny, isThrough, minCells) {
+    const N = nx * ny;
+    const cut = new Uint8Array(N);
+    for (let k = 0; k < N; k++) cut[k] = isThrough(k) ? 1 : 0;
+    const lab = new Int32Array(N).fill(-1);
+    const stack = new Int32Array(N);
+    const sizes = [];
+    let count = 0;
+    for (let s0 = 0; s0 < N; s0++) {
+      if (lab[s0] >= 0 || cut[s0]) continue;
+      let sp = 0; stack[sp++] = s0; lab[s0] = count; let size = 0;
+      while (sp) {
+        const c = stack[--sp]; size++;
+        const i = c % nx, j = (c - i) / nx;
+        if (i > 0 && lab[c - 1] < 0 && !cut[c - 1]) { lab[c - 1] = count; stack[sp++] = c - 1; }
+        if (i < nx - 1 && lab[c + 1] < 0 && !cut[c + 1]) { lab[c + 1] = count; stack[sp++] = c + 1; }
+        if (j > 0 && lab[c - nx] < 0 && !cut[c - nx]) { lab[c - nx] = count; stack[sp++] = c - nx; }
+        if (j < ny - 1 && lab[c + nx] < 0 && !cut[c + nx]) { lab[c + nx] = count; stack[sp++] = c + nx; }
+      }
+      sizes.push(size);
+      count++;
+    }
+    // Cut lines as connected components (8-neighbour, so diagonal touches join)
+    const clab = new Int32Array(N).fill(-1);
+    let ccount = 0;
+    for (let s0 = 0; s0 < N; s0++) {
+      if (!cut[s0] || clab[s0] >= 0) continue;
+      let sp = 0; stack[sp++] = s0; clab[s0] = ccount;
+      while (sp) {
+        const c = stack[--sp];
+        const i = c % nx, j = (c - i) / nx;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          if (!di && !dj) continue;
+          const x = i + di, y = j + dj;
+          if (x < 0 || y < 0 || x >= nx || y >= ny) continue;
+          const k = y * nx + x;
+          if (cut[k] && clab[k] < 0) { clab[k] = ccount; stack[sp++] = k; }
+        }
+      }
+      ccount++;
+    }
+    // which regions each cut line touches, and the reverse
+    const compRegions = Array.from({ length: ccount }, () => new Set());
+    const regionComps = Array.from({ length: count }, () => new Set());
+    for (let c = 0; c < N; c++) {
+      if (!cut[c]) continue;
+      const C = clab[c], i = c % nx, j = (c - i) / nx;
+      const touch = (k) => { const R = lab[k]; if (R >= 0) { compRegions[C].add(R); regionComps[R].add(C); } };
+      if (i > 0) touch(c - 1); if (i < nx - 1) touch(c + 1);
+      if (j > 0) touch(c - nx); if (j < ny - 1) touch(c + nx);
+    }
+    // level = number of cut lines between a region and the stock edge (breadth-first from the edge)
+    const level = new Int8Array(count).fill(-1);
+    const queue = [];
+    const atEdge = (k) => { const R = lab[k]; if (R >= 0 && level[R] < 0) { level[R] = 0; queue.push(R); } };
+    for (let i = 0; i < nx; i++) { atEdge(i); atEdge((ny - 1) * nx + i); }
+    for (let j = 0; j < ny; j++) { atEdge(j * nx); atEdge(j * nx + nx - 1); }
+    const usedComp = new Uint8Array(ccount);
+    for (let q = 0; q < queue.length; q++) {
+      const R = queue[q];
+      for (const C of regionComps[R]) {
+        if (usedComp[C]) continue;
+        usedComp[C] = 1;
+        for (const R2 of compRegions[C]) if (level[R2] < 0) { level[R2] = Math.min(100, level[R] + 1); queue.push(R2); }
+      }
+    }
+    for (let L = 0; L < count; L++) if (level[L] < 0 || sizes[L] < minCells) level[L] = sizes[L] < minCells ? -1 : 0;
+    let parts = 0, slugs = 0;
+    for (let L = 0; L < count; L++) { if (level[L] > 0 && level[L] % 2 === 1) parts++; else if (level[L] >= 2) slugs++; }
+    return { labels: lab, level, count, parts, slugs };
+  }
+  global.classifyRegions = classifyRegions;
+
   class LaserSim {
     // box: stock box {min,max}; cfg: {kerf, watt, maxS, thickness, mat (Materials.resolve result)}
     constructor(box, cfg) {
@@ -89,58 +166,15 @@
 
     isThrough(idx) { return this.E[idx] >= this.cutLimit; }
 
-    // Label the regions left between cut lines. Regions reached from the sheet
-    // edge across an odd number of cut lines are pieces; even ones are scrap.
+    // Label the regions left between cut lines (see classifyRegions)
     classify() {
       if (this.classified === this.version) return this.parts;
       this.classified = this.version;
-      const nx = this.nx, ny = this.ny, N = nx * ny;
-      const lab = new Int32Array(N).fill(-1);
-      const lim = this.cutLimit, E = this.E;
-      let count = 0;
-      const sizes = [];
-      const stack = new Int32Array(N);
-      for (let s = 0; s < N; s++) {
-        if (lab[s] >= 0 || E[s] >= lim) continue;
-        let sp = 0; stack[sp++] = s; lab[s] = count; let size = 0;
-        while (sp) {
-          const c = stack[--sp]; size++;
-          const i = c % nx, j = (c - i) / nx;
-          if (i > 0 && lab[c - 1] < 0 && E[c - 1] < lim) { lab[c - 1] = count; stack[sp++] = c - 1; }
-          if (i < nx - 1 && lab[c + 1] < 0 && E[c + 1] < lim) { lab[c + 1] = count; stack[sp++] = c + 1; }
-          if (j > 0 && lab[c - nx] < 0 && E[c - nx] < lim) { lab[c - nx] = count; stack[sp++] = c - nx; }
-          if (j < ny - 1 && lab[c + nx] < 0 && E[c + nx] < lim) { lab[c + nx] = count; stack[sp++] = c + nx; }
-        }
-        sizes.push(size);
-        count++;
-      }
-      // count cut-line crossings from a cell of each region to the edge (3 rays, majority)
-      const level = new Int8Array(count).fill(-1);
-      const seen = new Uint8Array(count);
-      const minCells = Math.max(4, Math.round(0.5 / (this.cell * this.cell))); // ignore specks < 0.5 mm^2
-      const crossings = (i, j, di, dj) => {
-        let n = 0, inCut = false;
-        for (let x = i, y = j; x >= 0 && y >= 0 && x < nx && y < ny; x += di, y += dj) {
-          const cut = E[y * nx + x] >= lim;
-          if (cut && !inCut) n++;
-          inCut = cut;
-        }
-        return n;
-      };
-      for (let c = 0; c < N; c++) {
-        const L = lab[c];
-        if (L < 0 || seen[L]) continue;
-        seen[L] = 1;
-        if (sizes[L] < minCells) continue;
-        const i = c % nx, j = (c - i) / nx;
-        const cr = [crossings(i, j, 1, 0), crossings(i, j, 0, 1), crossings(i, j, -1, 0)].sort((a, b) => a - b);
-        level[L] = Math.min(100, cr[1]); // median of three rays
-      }
-      let parts = 0, slugs = 0;
-      for (let L = 0; L < count; L++) { if (level[L] > 0 && level[L] % 2 === 1) parts++; else if (level[L] >= 2) slugs++; }
-      this.labels = lab;
-      this.level = level;
-      this.parts = { count: parts, slugs };
+      const E = this.E, lim = this.cutLimit;
+      const r = classifyRegions(this.nx, this.ny, (k) => E[k] >= lim, Math.max(4, Math.round(0.5 / (this.cell * this.cell))));
+      this.labels = r.labels;
+      this.level = r.level;
+      this.parts = { count: r.parts, slugs: r.slugs };
       return this.parts;
     }
 

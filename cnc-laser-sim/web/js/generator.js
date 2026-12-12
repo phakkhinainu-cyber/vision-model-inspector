@@ -246,26 +246,35 @@
       L.push('G0 Z' + f3(Math.min(job.safeZ, 1)));
       L.push('G1 Z' + f3(z) + ' F' + f3(job.plunge));
       let first = true;
+      const lineTo = (p) => { L.push('G1 X' + f3(p[0]) + ' Y' + f3(p[1]) + (first ? ' F' + f3(job.feed) : '')); first = false; };
+      // tabs: evenly spaced along the whole contour; the tool lifts over each one
+      const tabs = [];
+      if (tabsZ !== undefined && z < tabsZ) {
+        let per = 0;
+        for (let i = 1; i < poly.length; i++) per += Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]);
+        const n = per > 120 ? 4 : per > 40 ? 3 : 2;
+        const half = (job.tabWidth || Math.max(3, job.toolDia)) / 2 + job.toolDia / 2;
+        for (let k = 0; k < n; k++) { const c = per * (k + 0.5) / n; tabs.push([c - half, c + half]); }
+      }
+      let dist = 0, raised = false;
       for (let i = 1; i < poly.length; i++) {
         const a = poly[i - 1], b = poly[i];
-        if (tabsZ !== undefined && z < tabsZ) {
-          // simple tabs: raise Z over the middle of every Nth long segment
-          const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-          if (len > job.toolDia * 4 && i % Math.max(1, Math.floor(poly.length / 4)) === 0) {
-            const tw = job.toolDia * 1.5;
-            const u0 = 0.5 - tw / 2 / len, u1 = 0.5 + tw / 2 / len;
-            const p0 = [a[0] + (b[0] - a[0]) * u0, a[1] + (b[1] - a[1]) * u0];
-            const p1 = [a[0] + (b[0] - a[0]) * u1, a[1] + (b[1] - a[1]) * u1];
-            L.push('G1 X' + f3(p0[0]) + ' Y' + f3(p0[1]) + (first ? ' F' + f3(job.feed) : ''));
-            L.push('G1 Z' + f3(tabsZ));
-            L.push('G1 X' + f3(p1[0]) + ' Y' + f3(p1[1]));
-            L.push('G1 Z' + f3(z));
-            first = false;
-          }
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        // split this segment where it enters or leaves a tab
+        const cuts = [];
+        for (const t of tabs) for (const e of t) if (e > dist && e < dist + len) cuts.push(e);
+        cuts.sort((u, v) => u - v);
+        for (const e of cuts) {
+          const f = (e - dist) / len;
+          lineTo([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+          const inTab = tabs.some((t) => e >= t[0] - 1e-9 && e < t[1] - 1e-9);
+          if (inTab && !raised) { L.push('G1 Z' + f3(tabsZ) + ' (แท็บ)'); raised = true; }
+          else if (!inTab && raised) { L.push('G1 Z' + f3(z)); raised = false; }
         }
-        L.push('G1 X' + f3(b[0]) + ' Y' + f3(b[1]) + (first ? ' F' + f3(job.feed) : ''));
-        first = false;
+        lineTo(b);
+        dist += len;
       }
+      if (raised) L.push('G1 Z' + f3(z));
       L.push('G0 Z' + f3(job.safeZ));
     };
     for (const pk of job.pockets || []) {
@@ -555,11 +564,11 @@
       'G2 X45 Y55 R10',
       'G3 X65 Y55 R10',
       'G0 Z5',
-      '(--- ตัดเส้นรอบรูป 3 รอบ ---)',
+      '(--- ตัดเส้นรอบรูปให้ขาด 3 รอบ: ลึกถึง Z-10.5 ทะลุชิ้นงานหนา 10 mm ---)',
       'G0 X-3 Y-3',
-      'G1 Z-3 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
-      'G1 Z-6 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
-      'G1 Z-10 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
+      'G1 Z-3.5 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
+      'G1 Z-7 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
+      'G1 Z-10.5 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
       'G0 Z20',
       'M5',
       'G0 X0 Y0',
@@ -654,7 +663,7 @@
     laserGcode, cncGcode, svgToPolys,
     examples: {
       cnc: [
-        { name: 'ช่อง + วงกลมเกลียว + ตัดรอบ', make: exampleCncPocket },
+        { name: 'ช่อง + วงกลมเกลียว + ตัดขาด', make: exampleCncPocket },
         { name: 'รอบเจาะ G81 / G83', make: exampleCncDrill },
         { name: 'ผิว 3D คลื่น (ดอกหัวบอล)', make: exampleCncWave, tool: { toolType: 'ball', toolDia: 3 } }
       ],

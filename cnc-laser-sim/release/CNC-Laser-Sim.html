@@ -322,7 +322,7 @@ body.mode-lathe .notlathe { display: none !important; }
         <label title="แสดงเส้นเดินเปล่า G0 / เส้นที่เลเซอร์ปิด"><input type="checkbox" id="optRapids" checked> เดินเปล่า</label>
         <label title="วาดเส้นตามขนาดดอก/รอยตัดเลเซอร์ในมุม 2D"><input type="checkbox" id="optWidth"> ความกว้างรอยตัด</label>
         <label class="sim-opt" title="จำลองการตัดเนื้อวัสดุ"><input type="checkbox" id="optSim" checked> จำลองเนื้อวัสดุ</label>
-        <label class="laser-only" title="เมื่อตัดเสร็จ ชิ้นที่ตัดขาดจะหลุดออกจากแผ่น">ชิ้นที่ตัดขาด <select id="optSep"><option value="lift">หลุดออกจากแผ่น</option><option value="only">เฉพาะชิ้นงาน</option><option value="inplace">อยู่ในแผ่น</option></select></label>
+        <label class="notlathe" title="เมื่อตัดเสร็จ ชิ้นที่ตัดขาด (เลเซอร์หรือดอกเอ็นมิลกัดทะลุรอบรูป) จะหลุดออกจากแผ่น">ชิ้นที่ตัดขาด <select id="optSep"><option value="lift">หลุดออกจากแผ่น</option><option value="only">เฉพาะชิ้นงาน</option><option value="inplace">อยู่ในแผ่น</option></select></label>
       </div>
       <button class="tgl" id="btnColor" title="เปลี่ยนวัสดุและสีของชิ้นงาน">🎨 สี/วัสดุ</button>
       <button class="tgl" id="btnPartOnly" title="ซ่อนเส้นทางและทูล ดูเฉพาะชิ้นงาน (ทั้ง 2D และ 3D)">🧱 เฉพาะชิ้นงาน</button>
@@ -1109,6 +1109,27 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
       if (changed) this.version++;
       return this.carvedIndex >= to;
+    }
+
+    // cells cut through the full stock thickness, and the pieces they free
+    classify() {
+      if (this.classified === this.version) return this.parts;
+      this.classified = this.version;
+      const h = this.h, lim = this.bottom + 1e-3;
+      let through = 0;
+      for (let k = 0; k < h.length; k++) if (h[k] <= lim) through++;
+      const r = global.classifyRegions(this.nx, this.ny, (k) => h[k] <= lim, Math.max(4, Math.round(1 / (this.cell * this.cell))));
+      this.labels = r.labels;
+      this.level = r.level;
+      this.parts = { count: r.parts, slugs: r.slugs, through };
+      return this.parts;
+    }
+    // 'frame' | 'piece' | 'slug' | 'cut' for a cell
+    kindOf(k) {
+      const L = this.labels[k];
+      if (L < 0) return 'cut';
+      const lv = this.level[L];
+      return lv > 0 && lv % 2 === 1 ? 'piece' : lv >= 2 ? 'slug' : 'frame';
     }
 
     volumeRemoved() {
@@ -2062,6 +2083,83 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 (function (global) {
   'use strict';
 
+  // Split a grid into the regions left between cut-through cells. A region's
+  // level is the number of cut lines crossed going from it to the edge
+  // (median of three rays): 0 = outer frame, odd = a cut-free piece,
+  // even >= 2 = a slug falling out of a hole in a piece. Used for laser and CNC.
+  function classifyRegions(nx, ny, isThrough, minCells) {
+    const N = nx * ny;
+    const cut = new Uint8Array(N);
+    for (let k = 0; k < N; k++) cut[k] = isThrough(k) ? 1 : 0;
+    const lab = new Int32Array(N).fill(-1);
+    const stack = new Int32Array(N);
+    const sizes = [];
+    let count = 0;
+    for (let s0 = 0; s0 < N; s0++) {
+      if (lab[s0] >= 0 || cut[s0]) continue;
+      let sp = 0; stack[sp++] = s0; lab[s0] = count; let size = 0;
+      while (sp) {
+        const c = stack[--sp]; size++;
+        const i = c % nx, j = (c - i) / nx;
+        if (i > 0 && lab[c - 1] < 0 && !cut[c - 1]) { lab[c - 1] = count; stack[sp++] = c - 1; }
+        if (i < nx - 1 && lab[c + 1] < 0 && !cut[c + 1]) { lab[c + 1] = count; stack[sp++] = c + 1; }
+        if (j > 0 && lab[c - nx] < 0 && !cut[c - nx]) { lab[c - nx] = count; stack[sp++] = c - nx; }
+        if (j < ny - 1 && lab[c + nx] < 0 && !cut[c + nx]) { lab[c + nx] = count; stack[sp++] = c + nx; }
+      }
+      sizes.push(size);
+      count++;
+    }
+    // Cut lines as connected components (8-neighbour, so diagonal touches join)
+    const clab = new Int32Array(N).fill(-1);
+    let ccount = 0;
+    for (let s0 = 0; s0 < N; s0++) {
+      if (!cut[s0] || clab[s0] >= 0) continue;
+      let sp = 0; stack[sp++] = s0; clab[s0] = ccount;
+      while (sp) {
+        const c = stack[--sp];
+        const i = c % nx, j = (c - i) / nx;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          if (!di && !dj) continue;
+          const x = i + di, y = j + dj;
+          if (x < 0 || y < 0 || x >= nx || y >= ny) continue;
+          const k = y * nx + x;
+          if (cut[k] && clab[k] < 0) { clab[k] = ccount; stack[sp++] = k; }
+        }
+      }
+      ccount++;
+    }
+    // which regions each cut line touches, and the reverse
+    const compRegions = Array.from({ length: ccount }, () => new Set());
+    const regionComps = Array.from({ length: count }, () => new Set());
+    for (let c = 0; c < N; c++) {
+      if (!cut[c]) continue;
+      const C = clab[c], i = c % nx, j = (c - i) / nx;
+      const touch = (k) => { const R = lab[k]; if (R >= 0) { compRegions[C].add(R); regionComps[R].add(C); } };
+      if (i > 0) touch(c - 1); if (i < nx - 1) touch(c + 1);
+      if (j > 0) touch(c - nx); if (j < ny - 1) touch(c + nx);
+    }
+    // level = number of cut lines between a region and the stock edge (breadth-first from the edge)
+    const level = new Int8Array(count).fill(-1);
+    const queue = [];
+    const atEdge = (k) => { const R = lab[k]; if (R >= 0 && level[R] < 0) { level[R] = 0; queue.push(R); } };
+    for (let i = 0; i < nx; i++) { atEdge(i); atEdge((ny - 1) * nx + i); }
+    for (let j = 0; j < ny; j++) { atEdge(j * nx); atEdge(j * nx + nx - 1); }
+    const usedComp = new Uint8Array(ccount);
+    for (let q = 0; q < queue.length; q++) {
+      const R = queue[q];
+      for (const C of regionComps[R]) {
+        if (usedComp[C]) continue;
+        usedComp[C] = 1;
+        for (const R2 of compRegions[C]) if (level[R2] < 0) { level[R2] = Math.min(100, level[R] + 1); queue.push(R2); }
+      }
+    }
+    for (let L = 0; L < count; L++) if (level[L] < 0 || sizes[L] < minCells) level[L] = sizes[L] < minCells ? -1 : 0;
+    let parts = 0, slugs = 0;
+    for (let L = 0; L < count; L++) { if (level[L] > 0 && level[L] % 2 === 1) parts++; else if (level[L] >= 2) slugs++; }
+    return { labels: lab, level, count, parts, slugs };
+  }
+  global.classifyRegions = classifyRegions;
+
   class LaserSim {
     // box: stock box {min,max}; cfg: {kerf, watt, maxS, thickness, mat (Materials.resolve result)}
     constructor(box, cfg) {
@@ -2144,58 +2242,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     isThrough(idx) { return this.E[idx] >= this.cutLimit; }
 
-    // Label the regions left between cut lines. Regions reached from the sheet
-    // edge across an odd number of cut lines are pieces; even ones are scrap.
+    // Label the regions left between cut lines (see classifyRegions)
     classify() {
       if (this.classified === this.version) return this.parts;
       this.classified = this.version;
-      const nx = this.nx, ny = this.ny, N = nx * ny;
-      const lab = new Int32Array(N).fill(-1);
-      const lim = this.cutLimit, E = this.E;
-      let count = 0;
-      const sizes = [];
-      const stack = new Int32Array(N);
-      for (let s = 0; s < N; s++) {
-        if (lab[s] >= 0 || E[s] >= lim) continue;
-        let sp = 0; stack[sp++] = s; lab[s] = count; let size = 0;
-        while (sp) {
-          const c = stack[--sp]; size++;
-          const i = c % nx, j = (c - i) / nx;
-          if (i > 0 && lab[c - 1] < 0 && E[c - 1] < lim) { lab[c - 1] = count; stack[sp++] = c - 1; }
-          if (i < nx - 1 && lab[c + 1] < 0 && E[c + 1] < lim) { lab[c + 1] = count; stack[sp++] = c + 1; }
-          if (j > 0 && lab[c - nx] < 0 && E[c - nx] < lim) { lab[c - nx] = count; stack[sp++] = c - nx; }
-          if (j < ny - 1 && lab[c + nx] < 0 && E[c + nx] < lim) { lab[c + nx] = count; stack[sp++] = c + nx; }
-        }
-        sizes.push(size);
-        count++;
-      }
-      // count cut-line crossings from a cell of each region to the edge (3 rays, majority)
-      const level = new Int8Array(count).fill(-1);
-      const seen = new Uint8Array(count);
-      const minCells = Math.max(4, Math.round(0.5 / (this.cell * this.cell))); // ignore specks < 0.5 mm^2
-      const crossings = (i, j, di, dj) => {
-        let n = 0, inCut = false;
-        for (let x = i, y = j; x >= 0 && y >= 0 && x < nx && y < ny; x += di, y += dj) {
-          const cut = E[y * nx + x] >= lim;
-          if (cut && !inCut) n++;
-          inCut = cut;
-        }
-        return n;
-      };
-      for (let c = 0; c < N; c++) {
-        const L = lab[c];
-        if (L < 0 || seen[L]) continue;
-        seen[L] = 1;
-        if (sizes[L] < minCells) continue;
-        const i = c % nx, j = (c - i) / nx;
-        const cr = [crossings(i, j, 1, 0), crossings(i, j, 0, 1), crossings(i, j, -1, 0)].sort((a, b) => a - b);
-        level[L] = Math.min(100, cr[1]); // median of three rays
-      }
-      let parts = 0, slugs = 0;
-      for (let L = 0; L < count; L++) { if (level[L] > 0 && level[L] % 2 === 1) parts++; else if (level[L] >= 2) slugs++; }
-      this.labels = lab;
-      this.level = level;
-      this.parts = { count: parts, slugs };
+      const E = this.E, lim = this.cutLimit;
+      const r = classifyRegions(this.nx, this.ny, (k) => E[k] >= lim, Math.max(4, Math.round(0.5 / (this.cell * this.cell))));
+      this.labels = r.labels;
+      this.level = r.level;
+      this.parts = { count: r.parts, slugs: r.slugs };
       return this.parts;
     }
 
@@ -2650,7 +2705,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         hm.dirty.d2 = 'all';
       }
       const pm = this.app.getMaterial();
-      if (this.hmMat !== pm.color) { this.hmMat = pm.color; hm.dirty.d2 = 'all'; }
+      const only = this.app.cncSeparated === 'only';
+      if (this.hmMat !== pm.color || this.hmOnly !== only) { this.hmMat = pm.color; this.hmOnly = only; hm.dirty.d2 = 'all'; }
       const d = hm.takeDirty('d2');
       if (d) {
         const nx = hm.nx, ny = hm.ny;
@@ -2666,6 +2722,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
               const o = ((ny - 1 - j) * nx + i) * 4;
               const g = pm.grain ? 1 + Materials.grain(hm.box.min[0] + (i + 0.5) * hm.cell, hm.box.min[1] + (j + 0.5) * hm.cell) * pm.grain : 1;
               data[o + 3] = 255;
+              if (only && hm.kindOf(j * nx + i) !== 'piece') { data[o + 3] = 0; continue; }
               if (t < 0.0005) { data[o] = B[0] * g; data[o + 1] = B[1] * g; data[o + 2] = B[2] * g; continue; }
               if (t >= 0.999) { data[o] = 20; data[o + 1] = 20; data[o + 2] = 26; continue; }
               const sh = (1 - 0.55 * t) * g;
@@ -3179,6 +3236,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       this.clearGroup(this.stockGroup);
       this.hmMesh = null;
       this.latheGroup = null; this.chuck = null; this.laserAll = null; this.laserSepGroups = null; this.laserSepKey = null; this.anim = null; this.animating = false;
+      this.cncSepKey = null; this.cncPiece = null; this.cncSlug = null;
       const s = this.app.settings;
       const box = this.app.getStockBox();
       const w = box.max[0] - box.min[0], h = box.max[1] - box.min[1], d = Math.max(0.1, box.max[2] - box.min[2]);
@@ -3258,6 +3316,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
       geo.setAttribute('color', new T.BufferAttribute(col, 3));
       geo.setIndex(idx);
+      this.hmIndexAll = geo.index;
+      this.hmTopCount = (nx - 1) * (ny - 1) * 6;
       geo.setAttribute('normal', new T.BufferAttribute(new Float32Array(nv * 3), 3));
       this.hmFirst = true;
       const pmat = this.app.getMaterial();
@@ -3640,6 +3700,64 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         this.anim = { start: performance.now(), dur: 900, piece: piece.group, slug: slug.group, up: thick * 1.5 + 4, down: -(thick + 6) };
         this.animating = true;
       }
+      this.needsDraw = true;
+    }
+
+    // CNC: once the end mill has cut a contour through the full thickness, the freed
+    // piece comes out. mode: null (as cut), 'lift' (piece rises, slugs drop), 'only'.
+    setCncSeparated(mode) {
+      const hm = this.app.heightmap;
+      if (!this.ok || !this.hmMesh || !hm) return;
+      const key = mode ? mode + ':' + hm.version : null;
+      if (key === this.cncSepKey) return;
+      this.cncSepKey = key;
+      const geo = this.hmMesh.geometry;
+      if (this.cncPiece) { this.stockGroup.remove(this.cncPiece); this.stockGroup.remove(this.cncSlug); this.cncPiece = this.cncSlug = null; }
+      this.anim = null; this.animating = false;
+      this.hmMesh.visible = true;
+      geo.setIndex(this.hmIndexAll);
+      if (!mode) { this.needsDraw = true; return; }
+      const pc = hm.classify();
+      if (!pc.count && !pc.slugs) { this.needsDraw = true; return; }
+      const nx = hm.nx, ny = hm.ny;
+      const kind = new Uint8Array(nx * ny); // 0 frame, 1 piece, 2 slug, 3 cut through
+      for (let k = 0; k < kind.length; k++) { const t = hm.kindOf(k); kind[k] = t === 'piece' ? 1 : t === 'slug' ? 2 : t === 'cut' ? 3 : 0; }
+      const all = this.hmIndexAll.array;
+      const frame = [], piece = [], slug = [];
+      for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+        const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+        const ka = kind[a], kb = kind[b], kc = kind[c], kd = kind[d];
+        const q = (j * (nx - 1) + i) * 6;
+        let dst;
+        if (ka === 1 || kb === 1 || kc === 1 || kd === 1) dst = piece;
+        else if (ka === 2 || kb === 2 || kc === 2 || kd === 2) dst = slug;
+        else if (ka === 3 && kb === 3 && kc === 3 && kd === 3) continue; // cut through: open air
+        else dst = frame;
+        for (let k = 0; k < 6; k++) dst.push(all[q + k]);
+      }
+      for (let k = this.hmTopCount; k < all.length; k++) frame.push(all[k]); // outer walls and bottom
+      geo.setIndex(new T.BufferAttribute(new Uint32Array(frame), 1));
+      const mk = (list) => {
+        const g = new T.BufferGeometry();
+        for (const name of ['position', 'color', 'normal']) g.setAttribute(name, geo.attributes[name]);
+        g.setIndex(new T.BufferAttribute(new Uint32Array(list), 1));
+        g.boundingSphere = geo.boundingSphere;
+        const m = this.hmMesh.material.clone();
+        m.side = T.DoubleSide;
+        const mesh = new T.Mesh(g, m);
+        mesh.userData.noCap = true;
+        this.stockGroup.add(mesh);
+        return mesh;
+      };
+      this.cncPiece = mk(piece);
+      this.cncSlug = mk(slug);
+      const thick = Math.max(0.1, hm.top - hm.bottom);
+      if (mode === 'only') { this.hmMesh.visible = false; this.cncSlug.visible = false; }
+      else {
+        this.anim = { start: performance.now(), dur: 1000, piece: this.cncPiece, slug: this.cncSlug, up: thick * 1.2 + 6, down: -(thick + 8) };
+        this.animating = true;
+      }
+      this.applySection();
       this.needsDraw = true;
     }
 
@@ -4211,26 +4329,35 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       L.push('G0 Z' + f3(Math.min(job.safeZ, 1)));
       L.push('G1 Z' + f3(z) + ' F' + f3(job.plunge));
       let first = true;
+      const lineTo = (p) => { L.push('G1 X' + f3(p[0]) + ' Y' + f3(p[1]) + (first ? ' F' + f3(job.feed) : '')); first = false; };
+      // tabs: evenly spaced along the whole contour; the tool lifts over each one
+      const tabs = [];
+      if (tabsZ !== undefined && z < tabsZ) {
+        let per = 0;
+        for (let i = 1; i < poly.length; i++) per += Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]);
+        const n = per > 120 ? 4 : per > 40 ? 3 : 2;
+        const half = (job.tabWidth || Math.max(3, job.toolDia)) / 2 + job.toolDia / 2;
+        for (let k = 0; k < n; k++) { const c = per * (k + 0.5) / n; tabs.push([c - half, c + half]); }
+      }
+      let dist = 0, raised = false;
       for (let i = 1; i < poly.length; i++) {
         const a = poly[i - 1], b = poly[i];
-        if (tabsZ !== undefined && z < tabsZ) {
-          // simple tabs: raise Z over the middle of every Nth long segment
-          const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-          if (len > job.toolDia * 4 && i % Math.max(1, Math.floor(poly.length / 4)) === 0) {
-            const tw = job.toolDia * 1.5;
-            const u0 = 0.5 - tw / 2 / len, u1 = 0.5 + tw / 2 / len;
-            const p0 = [a[0] + (b[0] - a[0]) * u0, a[1] + (b[1] - a[1]) * u0];
-            const p1 = [a[0] + (b[0] - a[0]) * u1, a[1] + (b[1] - a[1]) * u1];
-            L.push('G1 X' + f3(p0[0]) + ' Y' + f3(p0[1]) + (first ? ' F' + f3(job.feed) : ''));
-            L.push('G1 Z' + f3(tabsZ));
-            L.push('G1 X' + f3(p1[0]) + ' Y' + f3(p1[1]));
-            L.push('G1 Z' + f3(z));
-            first = false;
-          }
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        // split this segment where it enters or leaves a tab
+        const cuts = [];
+        for (const t of tabs) for (const e of t) if (e > dist && e < dist + len) cuts.push(e);
+        cuts.sort((u, v) => u - v);
+        for (const e of cuts) {
+          const f = (e - dist) / len;
+          lineTo([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+          const inTab = tabs.some((t) => e >= t[0] - 1e-9 && e < t[1] - 1e-9);
+          if (inTab && !raised) { L.push('G1 Z' + f3(tabsZ) + ' (แท็บ)'); raised = true; }
+          else if (!inTab && raised) { L.push('G1 Z' + f3(z)); raised = false; }
         }
-        L.push('G1 X' + f3(b[0]) + ' Y' + f3(b[1]) + (first ? ' F' + f3(job.feed) : ''));
-        first = false;
+        lineTo(b);
+        dist += len;
       }
+      if (raised) L.push('G1 Z' + f3(z));
       L.push('G0 Z' + f3(job.safeZ));
     };
     for (const pk of job.pockets || []) {
@@ -4520,11 +4647,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       'G2 X45 Y55 R10',
       'G3 X65 Y55 R10',
       'G0 Z5',
-      '(--- ตัดเส้นรอบรูป 3 รอบ ---)',
+      '(--- ตัดเส้นรอบรูปให้ขาด 3 รอบ: ลึกถึง Z-10.5 ทะลุชิ้นงานหนา 10 mm ---)',
       'G0 X-3 Y-3',
-      'G1 Z-3 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
-      'G1 Z-6 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
-      'G1 Z-10 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
+      'G1 Z-3.5 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
+      'G1 Z-7 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
+      'G1 Z-10.5 F200', 'G1 X83 F900', 'G1 Y63', 'G1 X-3', 'G1 Y-3',
       'G0 Z20',
       'M5',
       'G0 X0 Y0',
@@ -4619,7 +4746,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     laserGcode, cncGcode, svgToPolys,
     examples: {
       cnc: [
-        { name: 'ช่อง + วงกลมเกลียว + ตัดรอบ', make: exampleCncPocket },
+        { name: 'ช่อง + วงกลมเกลียว + ตัดขาด', make: exampleCncPocket },
         { name: 'รอบเจาะ G81 / G83', make: exampleCncDrill },
         { name: 'ผิว 3D คลื่น (ดอกหัวบอล)', make: exampleCncWave, tool: { toolType: 'ball', toolDia: 3 } }
       ],
@@ -4645,7 +4772,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   const DEFAULTS = {
     mode: 'cnc', theme: 'dark',
     rapidRate: 3000, defaultFeed: 500, homeZ: 50,
-    stockAuto: true, stockX: 0, stockY: 0, stockW: 100, stockH: 80, stockT: 12,
+    stockAuto: true, stockX: 0, stockY: 0, stockW: 100, stockH: 80, stockT: 10,
     material: 'wood', showStock: true,
     toolDia: 6, toolType: 'flat', vAngle: 90, simRes: 360,
     laserMaxS: 1000, kerf: 0.15, laserWatt: 10, sheetT: 3,
@@ -4656,7 +4783,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     latheTools: '1:turn, 2:turn, 3:groove:3, 4:drill:20, 5:bore, 6:thread',
     partOnly: false, orbitMode: 'free',
     materials: { cnc: { key: 'wood', color: '' }, laser: { key: 'plywood', color: '' }, lathe: { key: 'steel', color: '' } },
-    laserSep: 'lift', quality: 'auto', settingsVersion: 3
+    laserSep: 'lift', quality: 'auto', settingsVersion: 4
   };
 
   const THEMES = {
@@ -4695,6 +4822,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (legacy[app.settings.material]) app.settings.materials.cnc = { key: legacy[app.settings.material], color: '' };
     app.settings.simulate = true;
     app.settings.settingsVersion = 3;
+  }
+  if (app.settings.settingsVersion < 4) {
+    // stock thickness is now the real material thickness (a deep enough cut goes through)
+    if (app.settings.stockT === 12) app.settings.stockT = 10;
+    app.settings.settingsVersion = 4;
   }
   app.getMaterial = () => Materials.resolve(app.settings.mode, app.settings);
 
@@ -4756,7 +4888,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       minX = b.min[0]; minY = b.min[1]; maxX = b.max[0]; maxY = b.max[1];
     }
     const margin = laser ? 3 : s.toolDia / 2 + 3;
-    const thick = laser ? s.sheetT : Math.max(s.stockT, -minZ);
+    const thick = laser ? s.sheetT : s.stockT; // material thickness; cuts deeper than this go through
     app._autoBox = {
       min: [minX - margin, minY - margin, -Math.max(0.1, thick)],
       max: [maxX + margin, maxY + margin, 0]
@@ -4906,6 +5038,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (app.heightmap) {
       h += '<div class="sec">จำลองเนื้อวัสดุ</div>';
       h += row('เนื้อวัสดุที่ถูกกัด', '<span id="volOut">-</span>');
+      h += row('ชิ้นที่ตัดขาด', '<span id="partsOut">-</span>');
+      h += '<dt></dt><dd id="cutHint" style="color:var(--warn);font-size:12px"></dd>';
     }
     $('#stats').innerHTML = h;
   }
@@ -5337,6 +5471,28 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (finished || now - lastHmUpdate > 120) { view3d.updateHeightmapMesh(); lastHmUpdate = now; }
       if (!finished) kick();
       if (finished) { const v = $('#volOut'); if (v) v.textContent = (app.heightmap.volumeRemoved() / 1000).toFixed(2) + ' cm³'; }
+      // when the job is complete, pieces cut free by the end mill come out of the stock
+      const hm = app.heightmap;
+      let sep = null;
+      if (finished && atEnd && app.settings.laserSep !== 'inplace') {
+        if (hm.classify().count > 0) sep = app.settings.laserSep;
+      }
+      app.cncSeparated = sep;
+      view3d.setCncSeparated(sep);
+      if (finished && atEnd && hm.statVersion !== hm.version) {
+        hm.statVersion = hm.version;
+        const pc = hm.classify();
+        let minH = hm.top; for (let k = 0; k < hm.h.length; k++) if (hm.h[k] < minH) minH = hm.h[k];
+        const deep = hm.top - minH, thick = hm.top - hm.bottom;
+        const v = $('#partsOut'), hint = $('#cutHint');
+        if (v) v.textContent = pc.through ? pc.count + ' ชิ้น' + (pc.slugs ? ' (+ เศษในรู ' + pc.slugs + ')' : '') : 'ยังไม่ทะลุ';
+        let msg = '';
+        if (!pc.through) msg = 'กัดลึกสุด ' + deep.toFixed(2) + ' จากความหนา ' + thick.toFixed(2) + ' mm – ยังไม่ทะลุ';
+        else if (!pc.count) msg = 'กัดทะลุแล้ว แต่ชิ้นงานยังยึดกับแผ่น (มีแท็บ หรือรอบตัดยังไม่ครบ)';
+        if (hint) hint.textContent = msg;
+        if (pc.through && !pc.count) toast(msg + ' – ตัดแท็บออกเองหลังกัดเสร็จ', 5000);
+        else if (pc.count) toast('ตัดขาด ' + pc.count + ' ชิ้น' + (sep === 'lift' ? ' – ชิ้นงานหลุดออกจากแผ่นแล้ว' : ''), 3000);
+      }
     } else if (app.latheSim) {
       const finished = app.latheSim.carveTo(r.moves, doneIdx, atEnd ? null : pos, 8);
       app.needCarve = !finished;

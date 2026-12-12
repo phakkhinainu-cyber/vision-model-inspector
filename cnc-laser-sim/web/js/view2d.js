@@ -374,7 +374,8 @@
         hm.dirty.d2 = 'all';
       }
       const pm = this.app.getMaterial();
-      if (this.hmMat !== pm.color) { this.hmMat = pm.color; hm.dirty.d2 = 'all'; }
+      const only = this.app.cncSeparated === 'only';
+      if (this.hmMat !== pm.color || this.hmOnly !== only) { this.hmMat = pm.color; this.hmOnly = only; hm.dirty.d2 = 'all'; }
       const d = hm.takeDirty('d2');
       if (d) {
         const nx = hm.nx, ny = hm.ny;
@@ -390,6 +391,7 @@
               const o = ((ny - 1 - j) * nx + i) * 4;
               const g = pm.grain ? 1 + Materials.grain(hm.box.min[0] + (i + 0.5) * hm.cell, hm.box.min[1] + (j + 0.5) * hm.cell) * pm.grain : 1;
               data[o + 3] = 255;
+              if (only && hm.kindOf(j * nx + i) !== 'piece') { data[o + 3] = 0; continue; }
               if (t < 0.0005) { data[o] = B[0] * g; data[o + 1] = B[1] * g; data[o + 2] = B[2] * g; continue; }
               if (t >= 0.999) { data[o] = 20; data[o + 1] = 20; data[o + 2] = 26; continue; }
               const sh = (1 - 0.55 * t) * g;

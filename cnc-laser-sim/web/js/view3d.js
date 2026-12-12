@@ -284,6 +284,7 @@
       this.clearGroup(this.stockGroup);
       this.hmMesh = null;
       this.latheGroup = null; this.chuck = null; this.laserAll = null; this.laserSepGroups = null; this.laserSepKey = null; this.anim = null; this.animating = false;
+      this.cncSepKey = null; this.cncPiece = null; this.cncSlug = null;
       const s = this.app.settings;
       const box = this.app.getStockBox();
       const w = box.max[0] - box.min[0], h = box.max[1] - box.min[1], d = Math.max(0.1, box.max[2] - box.min[2]);
@@ -363,6 +364,8 @@
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
       geo.setAttribute('color', new T.BufferAttribute(col, 3));
       geo.setIndex(idx);
+      this.hmIndexAll = geo.index;
+      this.hmTopCount = (nx - 1) * (ny - 1) * 6;
       geo.setAttribute('normal', new T.BufferAttribute(new Float32Array(nv * 3), 3));
       this.hmFirst = true;
       const pmat = this.app.getMaterial();
@@ -745,6 +748,64 @@
         this.anim = { start: performance.now(), dur: 900, piece: piece.group, slug: slug.group, up: thick * 1.5 + 4, down: -(thick + 6) };
         this.animating = true;
       }
+      this.needsDraw = true;
+    }
+
+    // CNC: once the end mill has cut a contour through the full thickness, the freed
+    // piece comes out. mode: null (as cut), 'lift' (piece rises, slugs drop), 'only'.
+    setCncSeparated(mode) {
+      const hm = this.app.heightmap;
+      if (!this.ok || !this.hmMesh || !hm) return;
+      const key = mode ? mode + ':' + hm.version : null;
+      if (key === this.cncSepKey) return;
+      this.cncSepKey = key;
+      const geo = this.hmMesh.geometry;
+      if (this.cncPiece) { this.stockGroup.remove(this.cncPiece); this.stockGroup.remove(this.cncSlug); this.cncPiece = this.cncSlug = null; }
+      this.anim = null; this.animating = false;
+      this.hmMesh.visible = true;
+      geo.setIndex(this.hmIndexAll);
+      if (!mode) { this.needsDraw = true; return; }
+      const pc = hm.classify();
+      if (!pc.count && !pc.slugs) { this.needsDraw = true; return; }
+      const nx = hm.nx, ny = hm.ny;
+      const kind = new Uint8Array(nx * ny); // 0 frame, 1 piece, 2 slug, 3 cut through
+      for (let k = 0; k < kind.length; k++) { const t = hm.kindOf(k); kind[k] = t === 'piece' ? 1 : t === 'slug' ? 2 : t === 'cut' ? 3 : 0; }
+      const all = this.hmIndexAll.array;
+      const frame = [], piece = [], slug = [];
+      for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+        const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+        const ka = kind[a], kb = kind[b], kc = kind[c], kd = kind[d];
+        const q = (j * (nx - 1) + i) * 6;
+        let dst;
+        if (ka === 1 || kb === 1 || kc === 1 || kd === 1) dst = piece;
+        else if (ka === 2 || kb === 2 || kc === 2 || kd === 2) dst = slug;
+        else if (ka === 3 && kb === 3 && kc === 3 && kd === 3) continue; // cut through: open air
+        else dst = frame;
+        for (let k = 0; k < 6; k++) dst.push(all[q + k]);
+      }
+      for (let k = this.hmTopCount; k < all.length; k++) frame.push(all[k]); // outer walls and bottom
+      geo.setIndex(new T.BufferAttribute(new Uint32Array(frame), 1));
+      const mk = (list) => {
+        const g = new T.BufferGeometry();
+        for (const name of ['position', 'color', 'normal']) g.setAttribute(name, geo.attributes[name]);
+        g.setIndex(new T.BufferAttribute(new Uint32Array(list), 1));
+        g.boundingSphere = geo.boundingSphere;
+        const m = this.hmMesh.material.clone();
+        m.side = T.DoubleSide;
+        const mesh = new T.Mesh(g, m);
+        mesh.userData.noCap = true;
+        this.stockGroup.add(mesh);
+        return mesh;
+      };
+      this.cncPiece = mk(piece);
+      this.cncSlug = mk(slug);
+      const thick = Math.max(0.1, hm.top - hm.bottom);
+      if (mode === 'only') { this.hmMesh.visible = false; this.cncSlug.visible = false; }
+      else {
+        this.anim = { start: performance.now(), dur: 1000, piece: this.cncPiece, slug: this.cncSlug, up: thick * 1.2 + 6, down: -(thick + 8) };
+        this.animating = true;
+      }
+      this.applySection();
       this.needsDraw = true;
     }
 

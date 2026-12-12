@@ -107,6 +107,27 @@
       return this.carvedIndex >= to;
     }
 
+    // cells cut through the full stock thickness, and the pieces they free
+    classify() {
+      if (this.classified === this.version) return this.parts;
+      this.classified = this.version;
+      const h = this.h, lim = this.bottom + 1e-3;
+      let through = 0;
+      for (let k = 0; k < h.length; k++) if (h[k] <= lim) through++;
+      const r = global.classifyRegions(this.nx, this.ny, (k) => h[k] <= lim, Math.max(4, Math.round(1 / (this.cell * this.cell))));
+      this.labels = r.labels;
+      this.level = r.level;
+      this.parts = { count: r.parts, slugs: r.slugs, through };
+      return this.parts;
+    }
+    // 'frame' | 'piece' | 'slug' | 'cut' for a cell
+    kindOf(k) {
+      const L = this.labels[k];
+      if (L < 0) return 'cut';
+      const lv = this.level[L];
+      return lv > 0 && lv % 2 === 1 ? 'piece' : lv >= 2 ? 'slug' : 'frame';
+    }
+
     volumeRemoved() {
       let v = 0;
       const a = this.cell * this.cell;
