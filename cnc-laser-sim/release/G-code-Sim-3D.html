@@ -8141,10 +8141,13 @@ void main() {
       } else if (type === 'groove' || type === 'part') {
         // grooving / parting insert clamped in a thin blade
         const w = Math.max(0.5, tt.size || 3);
+        // the blade reaches past the bar's centre, so the tool block stays clear of the bar
+        // even when parting off right down to the axis
+        const zb = Math.max(7 * k, box.max[1] + 3.5 * k);
         add(prism([[0, 0], [w, 0], [w * 0.95, 1.5 * k], [w * 0.05, 1.5 * k]], 0, 1.3 * k), insertMats);
-        part(box3(w * 0.1, w * 0.9, 0.1 * k, 3.6 * k, 1.0 * k, 7 * k), HOLDER);
-        part(box3(w / 2 - 1.5 * k, w / 2 + 1.5 * k, -0.4 * k, 4 * k, 5 * k, 7.4 * k), BLOCK);
-        screw(w / 2, -0.4 * k, 5.6 * k, 0.45 * k); screw(w / 2, -0.4 * k, 6.8 * k, 0.45 * k);
+        part(box3(w * 0.1, w * 0.9, 0.1 * k, 3.6 * k, 1.0 * k, zb), HOLDER);
+        part(box3(w / 2 - 1.5 * k, w / 2 + 1.5 * k, -0.4 * k, 4 * k, zb - 2 * k, zb + 0.4 * k), BLOCK);
+        screw(w / 2, -0.4 * k, zb - 1.4 * k, 0.45 * k); screw(w / 2, -0.4 * k, zb - 0.2 * k, 0.45 * k);
       } else if (type === 'thread') {
         // laydown 60 degree threading insert
         const t = 0.55 * k, a = 2.6 * k, zTop = 1.9 * k + 2.2 * a;
@@ -8165,8 +8168,10 @@ void main() {
         const n12 = [-Math.sin(5 * deg), Math.cos(5 * deg)], n23 = [Math.cos(-5 * deg), Math.sin(-5 * deg)];
         const Q1 = [P1[0] + 0.4 * (P2[0] - P1[0]), P1[1] + 0.4 * (P2[1] - P1[1])], Q3 = [P3[0] + 0.4 * (P2[0] - P3[0]), P3[1] + 0.4 * (P2[1] - P3[1])];
         part(prism([Q1, P2, Q3, [Q3[0] + wf * n23[0], Q3[1] + wf * n23[1]], [P2[0] + wf * (n12[0] + n23[0]), P2[1] + wf * (n12[1] + n23[1])], [Q1[0] + wf * n12[0], Q1[1] + wf * n12[1]]], 0, t), HOLDER);
-        part(box3(xa - 0.35 * a, xa + 1.35 * a, t - 0.3 * a, t + 1.5 * a, zTop - 1.8 * a, zTop + 0.2 * a), BLOCK);
-        screw(xa + a / 2, t - 0.3 * a, zTop - 1.25 * a, 0.22 * a); screw(xa + a / 2, t - 0.3 * a, zTop - 0.45 * a, 0.22 * a);
+        // tool block flush with the shank's chuck-side face: nothing reaches past the tip towards
+        // the chuck, so facing down to the centre never runs the block into the bar
+        part(box3(xa, xa + 1.7 * a, t - 0.3 * a, t + 1.5 * a, zTop - 1.8 * a, zTop + 0.2 * a), BLOCK);
+        screw(xa + 0.85 * a, t - 0.3 * a, zTop - 1.25 * a, 0.22 * a); screw(xa + 0.85 * a, t - 0.3 * a, zTop - 0.45 * a, 0.22 * a);
       }
       if (tp.length) add(mergeGeo(tp), new T.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.6, roughness: 0.42 }));
       this.beam = this.glow = null;
