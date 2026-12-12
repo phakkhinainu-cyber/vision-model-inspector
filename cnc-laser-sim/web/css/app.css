@@ -100,7 +100,7 @@ main { flex: 1; display: grid; grid-template-columns: minmax(300px, 34%) 1fr; mi
 .vopts { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .vopts label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 button.icon { padding: 4px 9px; }
-.views { flex: 1; position: relative; display: grid; min-height: 0; }
+.views { flex: 1; position: relative; display: grid; min-height: 0; touch-action: none; }
 .views[data-view="2d"] { grid-template-columns: 1fr; }
 .views[data-view="3d"] { grid-template-columns: 1fr; }
 .views[data-view="split"] { grid-template-columns: 1fr 1fr; }
@@ -126,7 +126,10 @@ button.tgl.on { background: var(--accent); border-color: var(--accent); color: #
 .v3tools button { background: var(--dro-bg); padding: 5px 9px; font-size: 12px; }
 .v3tools button.on { background: var(--accent); }
 .v3tools button span { margin-left: 5px; }
-.rotpad { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 30px); gap: 2px; margin-top: 2px; }
+.rotpad { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(4, 30px); gap: 2px; margin-top: 2px; }
+.rotpad [data-act=fit] { grid-column: 2; grid-row: 2; }
+.rotpad [data-zoom=out] { grid-column: 1; grid-row: 4; }
+.rotpad [data-zoom=in] { grid-column: 3; grid-row: 4; }
 .rotpad button { padding: 0; font-size: 15px; line-height: 1; background: var(--dro-bg); touch-action: none; user-select: none; -webkit-user-select: none; }
 .rotpad [data-rot=up] { grid-column: 2; grid-row: 1; }
 .rotpad [data-rot=left] { grid-column: 1; grid-row: 2; }
@@ -158,6 +161,22 @@ button.tgl.on { background: var(--accent); border-color: var(--accent); color: #
 .sp-opts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; color: var(--muted); font-size: 12px; }
 .sp-opts label { display: flex; align-items: center; gap: 4px; }
 
+/* material / colour picker */
+.matpop {
+  position: absolute; left: 8px; top: 8px; width: min(380px, calc(100% - 16px)); z-index: 7; max-height: calc(100% - 16px); overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 13px; box-shadow: 0 8px 30px rgba(0,0,0,.4);
+}
+.matlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 6px; margin: 6px 0; }
+.matlist button { display: flex; align-items: center; gap: 6px; padding: 6px 8px; text-align: left; white-space: normal; font-size: 12px; }
+.matlist button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.matlist i, #matSwatches i { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,.35); flex: none; }
+.matcustom { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#matSwatches { display: flex; gap: 5px; flex-wrap: wrap; }
+#matSwatches i { cursor: pointer; width: 22px; height: 22px; }
+#matSwatches i.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+#matColor { width: 40px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.mathint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
 /* player */
 .player { display: flex; align-items: center; gap: 6px; padding: 8px; background: var(--panel); border-top: 1px solid var(--line); }
 .player button { padding: 6px 10px; min-width: 38px; }
@@ -185,7 +204,7 @@ fieldset label.chk { justify-content: flex-start; }
 .exlist button { text-align: left; padding: 10px 12px; white-space: normal; }
 
 body:not(.mode-cnc) .cnc-only, body:not(.mode-laser) .laser-only, body:not(.mode-lathe) .lathe-only,
-body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; }
+body.mode-lathe .notlathe { display: none !important; }
 
 .toast {
   position: fixed; left: 50%; bottom: calc(80px + var(--safe-b)); transform: translateX(-50%) translateY(20px);
@@ -226,7 +245,8 @@ body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; 
   .dro { font-size: 11px; padding: 4px 8px; }
   .v3tools button span { display: none; }
   .rothint { display: none; }
-  .rotpad { grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 34px); }
+  .rotpad { grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(4, 36px); }
+  .matpop { left: 6px; right: 6px; width: auto; }
   .v3tools button { font-size: 16px; padding: 6px 9px; }
   .secpanel { left: 6px; right: 6px; bottom: 6px; width: auto; padding: 5px 8px; font-size: 12px; }
   .sp-row { margin: 1px 0; gap: 6px; grid-template-columns: auto 1fr 62px auto; }

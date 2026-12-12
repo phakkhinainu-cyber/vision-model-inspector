@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
 <meta name="description" content="จำลอง G-code สำหรับเครื่อง CNC และเลเซอร์ ดูได้ทั้ง 2D และ 3D ใช้งานออฟไลน์ได้">
 <title>CNC & Laser G-code Simulator</title>
@@ -63,8 +63,9 @@
         <label title="แสดงเส้นเดินเปล่า G0 / เส้นที่เลเซอร์ปิด"><input type="checkbox" id="optRapids" checked> เดินเปล่า</label>
         <label title="วาดเส้นตามขนาดดอก/รอยตัดเลเซอร์ในมุม 2D"><input type="checkbox" id="optWidth"> ความกว้างรอยตัด</label>
         <label class="sim-opt" title="จำลองการตัดเนื้อวัสดุ"><input type="checkbox" id="optSim" checked> จำลองเนื้อวัสดุ</label>
-        <label class="laser-only" title="แสดงผลเหมือนรอยไหม้บนไม้"><input type="checkbox" id="optBurn" checked> รอยไหม้</label>
+        <label class="laser-only" title="ซ่อนเศษแผ่น แสดงเฉพาะชิ้นที่ตัดขาดออกมาแล้ว"><input type="checkbox" id="optParts"> แยกชิ้นที่ตัดขาด</label>
       </div>
+      <button class="tgl" id="btnColor" title="เปลี่ยนวัสดุและสีของชิ้นงาน">🎨 สี/วัสดุ</button>
       <button class="tgl" id="btnPartOnly" title="ซ่อนเส้นทางและทูล ดูเฉพาะชิ้นงาน (ทั้ง 2D และ 3D)">🧱 เฉพาะชิ้นงาน</button>
       <button class="tgl" id="btnSection" title="ผ่าชิ้นงานด้วยระนาบ X / Y / Z">✂️ ผ่าชิ้นงาน</button>
       <div class="seg small v3only" id="camSeg">
@@ -87,9 +88,18 @@
             <button type="button" data-rot="left" aria-label="หมุนซ้าย">⟲</button>
             <button type="button" data-rot="right" aria-label="หมุนขวา">⟳</button>
             <button type="button" data-rot="down" aria-label="หมุนลง">▼</button>
+            <button type="button" data-act="fit" aria-label="พอดีจอ">⌂</button>
+            <button type="button" data-zoom="out" aria-label="ซูมออก">－</button>
+            <button type="button" data-zoom="in" aria-label="ซูมเข้า">＋</button>
           </div>
         </div>
         <div class="rothint">ลากบนภาพเพื่อหมุน · สองนิ้ว/คลิกขวาเพื่อเลื่อน · บีบ/ล้อเมาส์เพื่อซูม</div>
+      </div>
+      <div class="matpop hidden" id="matPop">
+        <div class="sp-head"><b>🎨 วัสดุและสีชิ้นงาน</b><button type="button" id="matClose">✕</button></div>
+        <div class="matlist" id="matList"></div>
+        <div class="matcustom"><span>สีเอง:</span><span id="matSwatches"></span><input type="color" id="matColor" title="เลือกสีเอง"></div>
+        <div class="mathint" id="matHint"></div>
       </div>
       <div class="secpanel hidden" id="secPanel">
         <div class="sp-head"><b id="secTitle" title="แตะเพื่อย่อ/ขยาย">✂️ ผ่าชิ้นงาน <i class="sp-caret">▾</i></b><span><button type="button" id="secReset" title="กลับค่าเริ่มต้น">รีเซ็ต</button> <button type="button" id="secHide" title="ปิดการผ่า">✕</button></span></div>
@@ -154,7 +164,6 @@
         <label>ความยาว (รวมส่วนจับ) (mm) <input type="number" name="latheL" min="0.1" step="0.1"></label>
         <label>ตำแหน่งหน้างาน Z (mm) <input type="number" name="latheFace" step="0.1"></label>
         <label>รูเดิม Ø (mm, 0 = ตัน) <input type="number" name="latheBore" min="0" step="0.1"></label>
-        <label>วัสดุ <select name="material"><option value="aluminum">เหล็ก/อะลูมิเนียม</option><option value="wood">ไม้</option><option value="acrylic">พลาสติก</option><option value="foam">ทองเหลือง</option></select></label>
       </fieldset>
       <fieldset class="notlathe">
         <legend>ชิ้นงาน / แผ่นวัสดุ</legend>
@@ -165,7 +174,6 @@
         <label>ยาว Y (mm) <input type="number" name="stockH" min="0.1" step="0.1"></label>
         <label class="cnc-only">ความหนาชิ้นงาน (mm) – ผิวบนที่ Z0 <input type="number" name="stockT" min="0.1" step="0.1"></label>
         <label class="laser-only">ความหนาแผ่น (mm) – ผิวบนที่ Z0 <input type="number" name="sheetT" min="0.1" step="0.1"></label>
-        <label>วัสดุ <select name="material"><option value="wood">ไม้</option><option value="aluminum">อะลูมิเนียม</option><option value="acrylic">อะคริลิก</option><option value="foam">โฟม/พลาสติก</option></select></label>
         <label class="chk"><input type="checkbox" name="showStock"> แสดงชิ้นงานใน 3D</label>
       </fieldset>
       <fieldset class="cnc-only">
@@ -283,6 +291,8 @@
 <script src="js/gcode.js"></script>
 <script src="js/heightmap.js"></script>
 <script src="js/lathe.js"></script>
+<script src="js/materials.js"></script>
+<script src="js/laser-sim.js"></script>
 <script src="js/view2d.js"></script>
 <script src="js/view3d.js"></script>
 <script src="js/generator.js"></script>

@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
 <meta name="description" content="จำลอง G-code สำหรับเครื่อง CNC และเลเซอร์ ดูได้ทั้ง 2D และ 3D ใช้งานออฟไลน์ได้">
 <title>CNC & Laser G-code Simulator</title>
@@ -111,7 +111,7 @@ main { flex: 1; display: grid; grid-template-columns: minmax(300px, 34%) 1fr; mi
 .vopts { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .vopts label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 button.icon { padding: 4px 9px; }
-.views { flex: 1; position: relative; display: grid; min-height: 0; }
+.views { flex: 1; position: relative; display: grid; min-height: 0; touch-action: none; }
 .views[data-view="2d"] { grid-template-columns: 1fr; }
 .views[data-view="3d"] { grid-template-columns: 1fr; }
 .views[data-view="split"] { grid-template-columns: 1fr 1fr; }
@@ -137,7 +137,10 @@ button.tgl.on { background: var(--accent); border-color: var(--accent); color: #
 .v3tools button { background: var(--dro-bg); padding: 5px 9px; font-size: 12px; }
 .v3tools button.on { background: var(--accent); }
 .v3tools button span { margin-left: 5px; }
-.rotpad { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 30px); gap: 2px; margin-top: 2px; }
+.rotpad { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(4, 30px); gap: 2px; margin-top: 2px; }
+.rotpad [data-act=fit] { grid-column: 2; grid-row: 2; }
+.rotpad [data-zoom=out] { grid-column: 1; grid-row: 4; }
+.rotpad [data-zoom=in] { grid-column: 3; grid-row: 4; }
 .rotpad button { padding: 0; font-size: 15px; line-height: 1; background: var(--dro-bg); touch-action: none; user-select: none; -webkit-user-select: none; }
 .rotpad [data-rot=up] { grid-column: 2; grid-row: 1; }
 .rotpad [data-rot=left] { grid-column: 1; grid-row: 2; }
@@ -169,6 +172,22 @@ button.tgl.on { background: var(--accent); border-color: var(--accent); color: #
 .sp-opts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; color: var(--muted); font-size: 12px; }
 .sp-opts label { display: flex; align-items: center; gap: 4px; }
 
+/* material / colour picker */
+.matpop {
+  position: absolute; left: 8px; top: 8px; width: min(380px, calc(100% - 16px)); z-index: 7; max-height: calc(100% - 16px); overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 13px; box-shadow: 0 8px 30px rgba(0,0,0,.4);
+}
+.matlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 6px; margin: 6px 0; }
+.matlist button { display: flex; align-items: center; gap: 6px; padding: 6px 8px; text-align: left; white-space: normal; font-size: 12px; }
+.matlist button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.matlist i, #matSwatches i { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,.35); flex: none; }
+.matcustom { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#matSwatches { display: flex; gap: 5px; flex-wrap: wrap; }
+#matSwatches i { cursor: pointer; width: 22px; height: 22px; }
+#matSwatches i.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+#matColor { width: 40px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.mathint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
 /* player */
 .player { display: flex; align-items: center; gap: 6px; padding: 8px; background: var(--panel); border-top: 1px solid var(--line); }
 .player button { padding: 6px 10px; min-width: 38px; }
@@ -196,7 +215,7 @@ fieldset label.chk { justify-content: flex-start; }
 .exlist button { text-align: left; padding: 10px 12px; white-space: normal; }
 
 body:not(.mode-cnc) .cnc-only, body:not(.mode-laser) .laser-only, body:not(.mode-lathe) .lathe-only,
-body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; }
+body.mode-lathe .notlathe { display: none !important; }
 
 .toast {
   position: fixed; left: 50%; bottom: calc(80px + var(--safe-b)); transform: translateX(-50%) translateY(20px);
@@ -237,7 +256,8 @@ body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; 
   .dro { font-size: 11px; padding: 4px 8px; }
   .v3tools button span { display: none; }
   .rothint { display: none; }
-  .rotpad { grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 34px); }
+  .rotpad { grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(4, 36px); }
+  .matpop { left: 6px; right: 6px; width: auto; }
   .v3tools button { font-size: 16px; padding: 6px 9px; }
   .secpanel { left: 6px; right: 6px; bottom: 6px; width: auto; padding: 5px 8px; font-size: 12px; }
   .sp-row { margin: 1px 0; gap: 6px; grid-template-columns: auto 1fr 62px auto; }
@@ -301,8 +321,9 @@ body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; 
         <label title="แสดงเส้นเดินเปล่า G0 / เส้นที่เลเซอร์ปิด"><input type="checkbox" id="optRapids" checked> เดินเปล่า</label>
         <label title="วาดเส้นตามขนาดดอก/รอยตัดเลเซอร์ในมุม 2D"><input type="checkbox" id="optWidth"> ความกว้างรอยตัด</label>
         <label class="sim-opt" title="จำลองการตัดเนื้อวัสดุ"><input type="checkbox" id="optSim" checked> จำลองเนื้อวัสดุ</label>
-        <label class="laser-only" title="แสดงผลเหมือนรอยไหม้บนไม้"><input type="checkbox" id="optBurn" checked> รอยไหม้</label>
+        <label class="laser-only" title="ซ่อนเศษแผ่น แสดงเฉพาะชิ้นที่ตัดขาดออกมาแล้ว"><input type="checkbox" id="optParts"> แยกชิ้นที่ตัดขาด</label>
       </div>
+      <button class="tgl" id="btnColor" title="เปลี่ยนวัสดุและสีของชิ้นงาน">🎨 สี/วัสดุ</button>
       <button class="tgl" id="btnPartOnly" title="ซ่อนเส้นทางและทูล ดูเฉพาะชิ้นงาน (ทั้ง 2D และ 3D)">🧱 เฉพาะชิ้นงาน</button>
       <button class="tgl" id="btnSection" title="ผ่าชิ้นงานด้วยระนาบ X / Y / Z">✂️ ผ่าชิ้นงาน</button>
       <div class="seg small v3only" id="camSeg">
@@ -325,9 +346,18 @@ body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; 
             <button type="button" data-rot="left" aria-label="หมุนซ้าย">⟲</button>
             <button type="button" data-rot="right" aria-label="หมุนขวา">⟳</button>
             <button type="button" data-rot="down" aria-label="หมุนลง">▼</button>
+            <button type="button" data-act="fit" aria-label="พอดีจอ">⌂</button>
+            <button type="button" data-zoom="out" aria-label="ซูมออก">－</button>
+            <button type="button" data-zoom="in" aria-label="ซูมเข้า">＋</button>
           </div>
         </div>
         <div class="rothint">ลากบนภาพเพื่อหมุน · สองนิ้ว/คลิกขวาเพื่อเลื่อน · บีบ/ล้อเมาส์เพื่อซูม</div>
+      </div>
+      <div class="matpop hidden" id="matPop">
+        <div class="sp-head"><b>🎨 วัสดุและสีชิ้นงาน</b><button type="button" id="matClose">✕</button></div>
+        <div class="matlist" id="matList"></div>
+        <div class="matcustom"><span>สีเอง:</span><span id="matSwatches"></span><input type="color" id="matColor" title="เลือกสีเอง"></div>
+        <div class="mathint" id="matHint"></div>
       </div>
       <div class="secpanel hidden" id="secPanel">
         <div class="sp-head"><b id="secTitle" title="แตะเพื่อย่อ/ขยาย">✂️ ผ่าชิ้นงาน <i class="sp-caret">▾</i></b><span><button type="button" id="secReset" title="กลับค่าเริ่มต้น">รีเซ็ต</button> <button type="button" id="secHide" title="ปิดการผ่า">✕</button></span></div>
@@ -392,7 +422,6 @@ body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; 
         <label>ความยาว (รวมส่วนจับ) (mm) <input type="number" name="latheL" min="0.1" step="0.1"></label>
         <label>ตำแหน่งหน้างาน Z (mm) <input type="number" name="latheFace" step="0.1"></label>
         <label>รูเดิม Ø (mm, 0 = ตัน) <input type="number" name="latheBore" min="0" step="0.1"></label>
-        <label>วัสดุ <select name="material"><option value="aluminum">เหล็ก/อะลูมิเนียม</option><option value="wood">ไม้</option><option value="acrylic">พลาสติก</option><option value="foam">ทองเหลือง</option></select></label>
       </fieldset>
       <fieldset class="notlathe">
         <legend>ชิ้นงาน / แผ่นวัสดุ</legend>
@@ -403,7 +432,6 @@ body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; 
         <label>ยาว Y (mm) <input type="number" name="stockH" min="0.1" step="0.1"></label>
         <label class="cnc-only">ความหนาชิ้นงาน (mm) – ผิวบนที่ Z0 <input type="number" name="stockT" min="0.1" step="0.1"></label>
         <label class="laser-only">ความหนาแผ่น (mm) – ผิวบนที่ Z0 <input type="number" name="sheetT" min="0.1" step="0.1"></label>
-        <label>วัสดุ <select name="material"><option value="wood">ไม้</option><option value="aluminum">อะลูมิเนียม</option><option value="acrylic">อะคริลิก</option><option value="foam">โฟม/พลาสติก</option></select></label>
         <label class="chk"><input type="checkbox" name="showStock"> แสดงชิ้นงานใน 3D</label>
       </fieldset>
       <fieldset class="cnc-only">
@@ -1937,6 +1965,271 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
 </script>
 <script>
+/* Workpiece materials: colours for the part and its cut faces, how shiny it
+ * is, and for laser work how it chars and how much energy cuts through.
+ *   engE : line energy (J/mm) that gives a clearly visible engrave mark
+ *   cutE : line energy (J/mm) needed per mm of thickness to cut through
+ */
+(function (global) {
+  'use strict';
+
+  const LIST = {
+    steel:     { name: 'เหล็ก', color: '#8f98a3', cut: '#d3d9e0', metal: 0.85, rough: 0.32 },
+    stainless: { name: 'สแตนเลส', color: '#b7bec7', cut: '#e6eaee', metal: 0.9, rough: 0.22 },
+    aluminum:  { name: 'อะลูมิเนียม', color: '#c3c9d1', cut: '#eef1f5', metal: 0.9, rough: 0.28 },
+    brass:     { name: 'ทองเหลือง', color: '#c8a14a', cut: '#ecd48a', metal: 0.9, rough: 0.3 },
+    copper:    { name: 'ทองแดง', color: '#b8723a', cut: '#e3a06a', metal: 0.9, rough: 0.3 },
+    wood:      { name: 'ไม้จริง', color: '#c9a274', cut: '#e6cc9f', metal: 0, rough: 0.82, grain: 1, burn: '#2a1608', engE: 0.09, cutE: 0.9 },
+    plywood:   { name: 'ไม้อัด', color: '#d8b98a', cut: '#ecd6ad', metal: 0, rough: 0.85, grain: 0.7, burn: '#24130a', engE: 0.09, cutE: 0.8 },
+    mdf:       { name: 'MDF', color: '#a9845a', cut: '#c4a074', metal: 0, rough: 0.9, grain: 0.15, burn: '#1d1208', engE: 0.08, cutE: 1.0 },
+    acrylic:   { name: 'อะคริลิกใส', color: '#a8d8f0', cut: '#d6eefa', metal: 0, rough: 0.08, opacity: 0.72, burn: '#f4fbff', engE: 0.12, cutE: 0.7 },
+    acrylicBlk:{ name: 'อะคริลิกดำ', color: '#202329', cut: '#3a3f48', metal: 0, rough: 0.12, burn: '#c9ced6', engE: 0.12, cutE: 0.7 },
+    pom:       { name: 'พลาสติกขาว (POM)', color: '#e9e7e1', cut: '#ffffff', metal: 0, rough: 0.5, burn: '#6b5b4a', engE: 0.15, cutE: 0.9 },
+    leather:   { name: 'หนัง', color: '#8a5a35', cut: '#a8764d', metal: 0, rough: 0.9, burn: '#1c0f07', engE: 0.06, cutE: 0.5 },
+    paper:     { name: 'กระดาษแข็ง', color: '#d9c7a3', cut: '#eadcc0', metal: 0, rough: 0.95, burn: '#3a2410', engE: 0.03, cutE: 0.25 },
+    foam:      { name: 'โฟม / แว็กซ์', color: '#e6cf86', cut: '#f3e3ae', metal: 0, rough: 0.9 }
+  };
+  const DEFAULT = { cnc: 'wood', laser: 'plywood', lathe: 'steel' };
+  const FOR_MODE = {
+    cnc: ['wood', 'plywood', 'mdf', 'aluminum', 'brass', 'steel', 'acrylic', 'pom', 'foam'],
+    laser: ['plywood', 'wood', 'mdf', 'acrylic', 'acrylicBlk', 'leather', 'paper', 'pom'],
+    lathe: ['steel', 'stainless', 'aluminum', 'brass', 'copper', 'pom', 'wood', 'acrylic']
+  };
+  const SWATCHES = ['#8f98a3', '#c3c9d1', '#c8a14a', '#b8723a', '#c9a274', '#d8b98a', '#3b82f6', '#22c55e', '#ef4444', '#a855f7', '#f8fafc', '#1f2937'];
+
+  function hexToRgb(h) {
+    h = String(h || '#888888').replace('#', '');
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    const n = parseInt(h, 16);
+    return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
+  }
+  function rgbToHex(c) {
+    return '#' + c.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
+  }
+  function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+
+  // settings.materials = { cnc: {key, color}, laser: {...}, lathe: {...} }
+  function resolve(mode, settings) {
+    const sel = (settings.materials && settings.materials[mode]) || {};
+    const key = LIST[sel.key] ? sel.key : DEFAULT[mode];
+    const p = LIST[key];
+    const custom = sel.color && /^#[0-9a-f]{6}$/i.test(sel.color) ? sel.color : null;
+    const color = custom || p.color;
+    // a custom colour gets a cut-face colour of the same hue, lighter
+    const cut = custom ? rgbToHex(mix(hexToRgb(custom), [1, 1, 1], p.metal > 0.5 ? 0.45 : 0.3)) : p.cut;
+    return {
+      key, name: p.name, custom: !!custom, color, cut,
+      rgb: hexToRgb(color), cutRgb: hexToRgb(cut),
+      metal: p.metal, rough: p.rough, opacity: p.opacity || 1, grain: custom ? 0 : (p.grain || 0),
+      burn: p.burn || '#1a1a1a', burnRgb: hexToRgb(p.burn || '#1a1a1a'),
+      engE: p.engE || 0.1, cutE: p.cutE || 1.0
+    };
+  }
+
+  // gentle wood-grain brightness variation (about +-7 %) for a point in mm
+  function grain(x, y) {
+    const w = Math.sin(y * 1.9 + Math.sin(x * 0.045) * 3.2 + Math.sin(x * 0.013 + y * 0.07) * 2.0);
+    const fine = Math.sin(y * 9.7 + x * 0.31) * 0.25;
+    return (w * 0.75 + fine) * 0.07;
+  }
+
+  global.Materials = { LIST, DEFAULT, FOR_MODE, SWATCHES, resolve, hexToRgb, rgbToHex, mix, grain };
+})(window);
+
+</script>
+<script>
+/* Laser material simulation on a raster of the sheet.
+ * Every laser-on move adds its line energy L = P * 60 / F (J/mm) to the cells
+ * under the beam (kerf width). Energy darkens the surface (engraving) and,
+ * once it reaches cutE * thickness, the cell is cut through.
+ * classify() finds the pieces that have been cut free.
+ */
+(function (global) {
+  'use strict';
+
+  class LaserSim {
+    // box: stock box {min,max}; cfg: {kerf, watt, maxS, thickness, mat (Materials.resolve result)}
+    constructor(box, cfg) {
+      this.box = box;
+      this.cfg = cfg;
+      const w = box.max[0] - box.min[0], h = box.max[1] - box.min[1];
+      this.cell = Math.max(Math.max(w, h) / 700, 0.08);
+      this.nx = Math.max(2, Math.ceil(w / this.cell));
+      this.ny = Math.max(2, Math.ceil(h / this.cell));
+      this.E = new Float32Array(this.nx * this.ny);
+      this.stampId = new Int32Array(this.nx * this.ny).fill(-1);
+      this.cutLimit = Math.max(0.01, cfg.mat.cutE * cfg.thickness);
+      const r = Math.max(cfg.kerf / 2, this.cell * 0.55);
+      const rc = Math.ceil(r / this.cell);
+      const k = [];
+      for (let j = -rc; j <= rc; j++) for (let i = -rc; i <= rc; i++) if (Math.hypot(i, j) * this.cell <= r + 1e-9) k.push(i, j);
+      this.kernel = new Int16Array(k);
+      this.carvedIndex = 0;
+      this.version = 0;
+      this.classified = -1;
+      this.parts = null;
+    }
+
+    reset() { this.E.fill(0); this.stampId.fill(-1); this.carvedIndex = 0; this.version++; }
+
+    lineEnergy(m) {
+      return this.cfg.watt * m.power * 60 / Math.max(1, m.feed);
+    }
+
+    stampSegment(x0, y0, x1, y1, L, id) {
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      const n = Math.max(1, Math.ceil(len / (this.cell * 0.5)));
+      const k = this.kernel, nx = this.nx, ny = this.ny;
+      const bx = this.box.min[0], by = this.box.min[1];
+      let ch = false;
+      for (let s = 0; s <= n; s++) {
+        const f = s / n;
+        const ci = Math.floor((x0 + (x1 - x0) * f - bx) / this.cell);
+        const cj = Math.floor((y0 + (y1 - y0) * f - by) / this.cell);
+        for (let q = 0; q < k.length; q += 2) {
+          const i = ci + k[q], j = cj + k[q + 1];
+          if (i < 0 || j < 0 || i >= nx || j >= ny) continue;
+          const idx = j * nx + i;
+          if (this.stampId[idx] === id) continue;
+          this.stampId[idx] = id;
+          this.E[idx] += L;
+          ch = true;
+        }
+      }
+      return ch;
+    }
+
+    carveTo(moves, to, pos, budgetMs) {
+      if (to < this.carvedIndex) this.reset();
+      const t0 = performance.now();
+      let ch = false;
+      while (this.carvedIndex < to) {
+        const i = this.carvedIndex, m = moves[i];
+        if (m.laser && m.len > 0 && this.stampSegment(m.x0, m.y0, m.x1, m.y1, this.lineEnergy(m), i)) ch = true;
+        this.carvedIndex++;
+        if (budgetMs && performance.now() - t0 > budgetMs) break;
+      }
+      if (pos && this.carvedIndex === to && pos.i >= 0) {
+        const m = moves[pos.i];
+        if (m && m.laser && m.len > 0 && this.stampSegment(m.x0, m.y0, pos.x, pos.y, this.lineEnergy(m), pos.i)) ch = true;
+      }
+      if (ch) this.version++;
+      return this.carvedIndex >= to;
+    }
+
+    isThrough(idx) { return this.E[idx] >= this.cutLimit; }
+
+    // Label the regions left between cut lines. Regions reached from the sheet
+    // edge across an odd number of cut lines are pieces; even ones are scrap.
+    classify() {
+      if (this.classified === this.version) return this.parts;
+      this.classified = this.version;
+      const nx = this.nx, ny = this.ny, N = nx * ny;
+      const lab = new Int32Array(N).fill(-1);
+      const lim = this.cutLimit, E = this.E;
+      let count = 0;
+      const sizes = [];
+      const stack = new Int32Array(N);
+      for (let s = 0; s < N; s++) {
+        if (lab[s] >= 0 || E[s] >= lim) continue;
+        let sp = 0; stack[sp++] = s; lab[s] = count; let size = 0;
+        while (sp) {
+          const c = stack[--sp]; size++;
+          const i = c % nx, j = (c - i) / nx;
+          if (i > 0 && lab[c - 1] < 0 && E[c - 1] < lim) { lab[c - 1] = count; stack[sp++] = c - 1; }
+          if (i < nx - 1 && lab[c + 1] < 0 && E[c + 1] < lim) { lab[c + 1] = count; stack[sp++] = c + 1; }
+          if (j > 0 && lab[c - nx] < 0 && E[c - nx] < lim) { lab[c - nx] = count; stack[sp++] = c - nx; }
+          if (j < ny - 1 && lab[c + nx] < 0 && E[c + nx] < lim) { lab[c + nx] = count; stack[sp++] = c + nx; }
+        }
+        sizes.push(size);
+        count++;
+      }
+      // count cut-line crossings from a cell of each region to the edge (3 rays, majority)
+      const level = new Int8Array(count).fill(-1);
+      const seen = new Uint8Array(count);
+      const minCells = Math.max(4, Math.round(0.5 / (this.cell * this.cell))); // ignore specks < 0.5 mm^2
+      const crossings = (i, j, di, dj) => {
+        let n = 0, inCut = false;
+        for (let x = i, y = j; x >= 0 && y >= 0 && x < nx && y < ny; x += di, y += dj) {
+          const cut = E[y * nx + x] >= lim;
+          if (cut && !inCut) n++;
+          inCut = cut;
+        }
+        return n;
+      };
+      for (let c = 0; c < N; c++) {
+        const L = lab[c];
+        if (L < 0 || seen[L]) continue;
+        seen[L] = 1;
+        if (sizes[L] < minCells) continue;
+        const i = c % nx, j = (c - i) / nx;
+        const odd = [crossings(i, j, 1, 0), crossings(i, j, 0, 1), crossings(i, j, -1, 0)].filter((v) => v % 2 === 1).length;
+        level[L] = odd >= 2 ? 1 : 0;
+      }
+      let parts = 0;
+      for (let L = 0; L < count; L++) if (level[L] === 1) parts++;
+      this.labels = lab;
+      this.level = level;
+      this.parts = { count: parts };
+      return this.parts;
+    }
+
+    // canvas shared by the 2D and 3D views; repainted only when the result changed
+    getCanvas(partsOnly) {
+      if (!this.cv) {
+        this.cv = document.createElement('canvas');
+        this.cv.width = this.nx; this.cv.height = this.ny;
+        this.cx = this.cv.getContext('2d');
+        this.img = this.cx.createImageData(this.nx, this.ny);
+        this.painted = null;
+        this.paintCount = 0;
+      }
+      const key = this.version + (partsOnly ? 'p' : 'a');
+      if (this.painted !== key) {
+        this.paint(this.img, partsOnly);
+        this.cx.putImageData(this.img, 0, 0);
+        this.painted = key;
+        this.paintCount++;
+      }
+      return this.cv;
+    }
+
+    // RGBA image (rows top->bottom = +Y down) for 2D/3D display
+    paint(img, partsOnly) {
+      const nx = this.nx, ny = this.ny, d = img.data, mat = this.cfg.mat;
+      const base = mat.rgb, burn = mat.burnRgb, E0 = mat.engE, lim = this.cutLimit;
+      if (partsOnly) this.classify();
+      const bx = this.box.min[0], by = this.box.min[1], c = this.cell;
+      const alphaBase = mat.opacity < 1 ? Math.round(mat.opacity * 255) : 255;
+      for (let j = 0; j < ny; j++) {
+        for (let i = 0; i < nx; i++) {
+          const idx = j * nx + i;
+          const o = ((ny - 1 - j) * nx + i) * 4;
+          const e0 = this.E[idx];
+          // heat spreads a little: darkness uses a light 3x3 blur of the energy
+          let e = e0;
+          if (i > 0 && j > 0 && i < nx - 1 && j < ny - 1) {
+            const E = this.E;
+            e = e0 * 0.4 + (E[idx - 1] + E[idx + 1] + E[idx - nx] + E[idx + nx]) * 0.1 + (E[idx - nx - 1] + E[idx - nx + 1] + E[idx + nx - 1] + E[idx + nx + 1]) * 0.05;
+            if (e0 > e) e = (e + e0) / 2;
+          }
+          if (e0 >= lim || (partsOnly && this.level && this.level[this.labels[idx]] !== 1)) { d[o + 3] = 0; continue; }
+          const g = mat.grain ? 1 + Materials.grain(bx + (i + 0.5) * c, by + (j + 0.5) * c) * mat.grain : 1;
+          const k = 1 - Math.exp(-e / E0);               // 0 = untouched, 1 = fully charred
+          d[o] = Math.round(255 * Math.min(1, base[0] * g + (burn[0] - base[0] * g) * k));
+          d[o + 1] = Math.round(255 * Math.min(1, base[1] * g + (burn[1] - base[1] * g) * k));
+          d[o + 2] = Math.round(255 * Math.min(1, base[2] * g + (burn[2] - base[2] * g) * k));
+          d[o + 3] = k > 0.02 && alphaBase < 255 ? Math.min(255, alphaBase + Math.round(k * 120)) : alphaBase;
+        }
+      }
+    }
+  }
+
+  global.LaserSim = LaserSim;
+})(window);
+
+</script>
+<script>
 /* 2D top view (XY) on a canvas: grid, stock/sheet, toolpath, tool marker.
  * The full path is drawn into a cached layer, the executed part into a
  * second layer that grows incrementally while playing.
@@ -2031,36 +2324,45 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
       }, { passive: false });
       c.addEventListener('dblclick', () => this.fit());
-      c.addEventListener('pointerdown', (e) => {
-        c.setPointerCapture(e.pointerId);
-        this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      });
-      const end = (e) => { this.pointers.delete(e.pointerId); this.pinch = null; };
-      c.addEventListener('pointerup', end);
-      c.addEventListener('pointercancel', end);
-      c.addEventListener('pointermove', (e) => {
+      const down = (id, x, y) => { this.pointers.set(id, { x, y }); this.pinch = null; };
+      const up = (id) => { this.pointers.delete(id); this.pinch = null; };
+      const move = (id, x, y) => {
         const r = c.getBoundingClientRect();
-        const sx = e.clientX - r.left, sy = e.clientY - r.top;
-        this.cursor = this.screenToWorld(sx, sy);
+        this.cursor = this.screenToWorld(x - r.left, y - r.top);
         this.app.onCursor2D(this.cursor);
-        const p = this.pointers.get(e.pointerId);
+        const p = this.pointers.get(id);
         if (!p) return;
         if (this.pointers.size === 1) {
-          this.ox += e.clientX - p.x; this.oy += e.clientY - p.y;
-          p.x = e.clientX; p.y = e.clientY;
+          this.ox += x - p.x; this.oy += y - p.y;
+          p.x = x; p.y = y;
           this.invalidate();
         } else if (this.pointers.size === 2) {
-          p.x = e.clientX; p.y = e.clientY;
+          p.x = x; p.y = y;
           const pts = Array.from(this.pointers.values());
           const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
           const cx = (pts[0].x + pts[1].x) / 2 - r.left, cy = (pts[0].y + pts[1].y) / 2 - r.top;
           if (this.pinch) {
             this.ox += cx - this.pinch.cx; this.oy += cy - this.pinch.cy;
-            this.zoomAt(cx, cy, d / this.pinch.d);
+            this.zoomAt(cx, cy, d / Math.max(1, this.pinch.d));
           }
           this.pinch = { d, cx, cy };
         }
-      });
+      };
+      if (window.PointerEvent) {
+        c.addEventListener('pointerdown', (e) => { try { c.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } down(e.pointerId, e.clientX, e.clientY); });
+        c.addEventListener('pointermove', (e) => move(e.pointerId, e.clientX, e.clientY));
+        c.addEventListener('pointerup', (e) => up(e.pointerId));
+        c.addEventListener('pointercancel', (e) => up(e.pointerId));
+      } else {
+        const opt = { passive: false };
+        c.addEventListener('touchstart', (e) => { e.preventDefault(); for (const t of e.changedTouches) down('t' + t.identifier, t.clientX, t.clientY); }, opt);
+        c.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) move('t' + t.identifier, t.clientX, t.clientY); }, opt);
+        const tend = (e) => { for (const t of e.changedTouches) up('t' + t.identifier); };
+        c.addEventListener('touchend', tend); c.addEventListener('touchcancel', tend);
+        c.addEventListener('mousedown', (e) => down('m', e.clientX, e.clientY));
+        window.addEventListener('mousemove', (e) => move('m', e.clientX, e.clientY));
+        window.addEventListener('mouseup', () => up('m'));
+      }
     }
 
     // --- drawing -------------------------------------------------------
@@ -2172,6 +2474,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (kind === 'l' || kind === 'L') {
         const p = v / 10;
         const done = kind === 'L';
+        if (this.app.laserSim) {
+          ctx.strokeStyle = done ? 'rgba(255,90,50,0.35)' : 'rgba(255,120,80,0.12)';
+          ctx.lineWidth = 1;
+          return;
+        }
         if (this.app.settings.burnPreview) {
           // burn look: dark brown with alpha by power
           ctx.strokeStyle = 'rgba(40,20,5,' + (0.25 + 0.75 * p).toFixed(2) + ')';
@@ -2225,7 +2532,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       ctx.fillStyle = this.app.theme.bg2d;
       ctx.fillRect(0, 0, this.w, this.h);
       this.drawGrid(ctx);
-      if (this.app.settings.mode !== 'lathe') this.drawStock(ctx);
+      if (this.app.settings.mode !== 'lathe' && !this.app.laserSim && !this.app.heightmap) this.drawStock(ctx);
       if (this.result && !this.app.settings.partOnly) {
         const b = this.result.stats.cutBounds;
         this.zRange = [b.min[2], b.max[2]];
@@ -2245,6 +2552,16 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       ctx.drawImage(this.base, 0, 0);
       if (this.app.settings.mode === 'lathe') { ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.drawLatheProfile(ctx); ctx.setTransform(1, 0, 0, 1, 0, 0); }
       else if (this.app.heightmap) { ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.drawHeightmap(ctx); ctx.setTransform(1, 0, 0, 1, 0, 0); }
+      else if (this.app.laserSim) {
+        const sim = this.app.laserSim;
+        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        const cv = sim.getCanvas(!!this.app.settings.laserParts);
+        const [x0, y1] = this.worldToScreen(sim.box.min[0], sim.box.min[1] + sim.ny * sim.cell);
+        ctx.imageSmoothingEnabled = this.scale * sim.cell < 2;
+        ctx.drawImage(cv, x0, y1, sim.nx * sim.cell * this.scale, sim.ny * sim.cell * this.scale);
+        ctx.imageSmoothingEnabled = true;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
       if (this.result && pos && !this.app.settings.partOnly) {
         const target = pos.i < 0 ? 0 : pos.i;
         const pctx = this.prog.getContext('2d');
@@ -2285,23 +2602,25 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         this.hmCanvas.width = hm.nx; this.hmCanvas.height = hm.ny;
         this.hmDrawn = -1;
       }
-      if (this.hmDrawn !== hm.version || this.hmRef !== hm) {
-        this.hmDrawn = hm.version; this.hmRef = hm;
+      const mkey = hm.version + '|' + this.app.getMaterial().color;
+      if (this.hmDrawn !== mkey || this.hmRef !== hm) {
+        this.hmDrawn = mkey; this.hmRef = hm;
         const c = this.hmCanvas.getContext('2d');
         const img = c.createImageData(hm.nx, hm.ny);
         const range = Math.max(1e-6, hm.top - hm.bottom);
+        const pm = this.app.getMaterial();
+        const B = pm.rgb.map((v) => v * 255), C = pm.cutRgb.map((v) => v * 255);
         for (let j = 0; j < hm.ny; j++) {
           for (let i = 0; i < hm.nx; i++) {
             const t = (hm.top - hm.h[j * hm.nx + i]) / range; // 0 = untouched
             const o = ((hm.ny - 1 - j) * hm.nx + i) * 4;      // image rows go down, Y goes up
-            if (t < 0.0005) { img.data[o] = 205; img.data[o + 1] = 175; img.data[o + 2] = 130; img.data[o + 3] = 120; continue; }
-            // shallow = light orange, deep = dark blue-violet, through = near black
-            const k = Math.min(1, t);
-            img.data[o] = Math.round(235 - 190 * k);
-            img.data[o + 1] = Math.round(160 - 120 * k);
-            img.data[o + 2] = Math.round(70 + 90 * k);
-            img.data[o + 3] = t >= 0.999 ? 255 : 230;
-            if (t >= 0.999) { img.data[o] = 15; img.data[o + 1] = 15; img.data[o + 2] = 25; }
+            const gx = hm.box.min[0] + (i + 0.5) * hm.cell, gy = hm.box.min[1] + (j + 0.5) * hm.cell;
+            const g = pm.grain ? 1 + Materials.grain(gx, gy) * pm.grain : 1;
+            if (t < 0.0005) { img.data[o] = B[0] * g; img.data[o + 1] = B[1] * g; img.data[o + 2] = B[2] * g; img.data[o + 3] = 255; continue; }
+            // machined: cut colour, darker with depth (depth reads like shading)
+            const sh = (1 - 0.55 * Math.min(1, t)) * g;
+            img.data[o] = C[0] * sh; img.data[o + 1] = C[1] * sh; img.data[o + 2] = C[2] * sh; img.data[o + 3] = 255;
+            if (t >= 0.999) { img.data[o] = 20; img.data[o + 1] = 20; img.data[o + 2] = 26; }
           }
         }
         c.putImageData(img, 0, 0);
@@ -2390,8 +2709,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       ctx.lineTo(px(a1), py(pts[pts.length - 1][1]));
       ctx.lineTo(px(a1), py(bot));
       ctx.closePath();
-      ctx.fillStyle = 'rgba(245,158,11,0.85)'; ctx.fill();
-      ctx.strokeStyle = '#b45309'; ctx.stroke();
+      ctx.fillStyle = this.app.getMaterial().cut; ctx.fill();
+      ctx.strokeStyle = this.app.getMaterial().color; ctx.stroke();
       ctx.fillStyle = this.app.settings.theme === 'light' ? '#0f172a' : '#e2e8f0';
       let minZ = top;
       pts.forEach((p) => { minZ = Math.min(minZ, p[1]); });
@@ -2417,8 +2736,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         ctx.beginPath();
         ctx.arc(cx, cy, ro * s, 0, Math.PI * 2);
         if (ri > 0) { ctx.moveTo(cx + ri * s, cy); ctx.arc(cx, cy, ri * s, 0, Math.PI * 2, true); }
-        ctx.fillStyle = 'rgba(245,158,11,0.85)'; ctx.fill('evenodd');
-        ctx.strokeStyle = '#b45309'; ctx.stroke();
+        ctx.fillStyle = this.app.getMaterial().cut; ctx.fill('evenodd');
+        ctx.strokeStyle = this.app.getMaterial().color; ctx.stroke();
       }
       ctx.strokeStyle = 'rgba(148,163,184,0.8)';
       ctx.beginPath(); ctx.moveTo(cx - R * s - 6, cy); ctx.lineTo(cx + R * s + 6, cy); ctx.moveTo(cx, cy - R * s - 6); ctx.lineTo(cx, cy + R * s + 6); ctx.stroke();
@@ -2443,7 +2762,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         outer.forEach((p, i) => { const sx = this.ox + p[0] * this.scale, sy = this.oy - sgn * p[1] * this.scale; i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
         for (let i = inner.length - 1; i >= 0; i--) { const p = inner[i]; ctx.lineTo(this.ox + p[0] * this.scale, this.oy - sgn * p[1] * this.scale); }
         ctx.closePath();
-        ctx.fillStyle = sgn > 0 ? (light ? 'rgba(100,116,139,0.45)' : 'rgba(148,163,184,0.42)') : (light ? 'rgba(100,116,139,0.25)' : 'rgba(148,163,184,0.22)');
+        const mc = this.app.getMaterial().rgb.map((v) => Math.round(v * 255)).join(',');
+        ctx.fillStyle = 'rgba(' + mc + ',' + (sgn > 0 ? 0.85 : 0.5) + ')';
         ctx.fill();
         ctx.strokeStyle = light ? 'rgba(51,65,85,0.9)' : 'rgba(203,213,225,0.85)';
         ctx.lineWidth = 1;
@@ -2551,19 +2871,39 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         this.dist *= Math.exp(e.deltaY * 0.0012);
         this.update();
       }, { passive: false });
-      el.addEventListener('pointerdown', (e) => {
-        el.setPointerCapture(e.pointerId);
-        this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button, shift: e.shiftKey });
+      const down = (id, x, y, btn, shift) => {
+        this.pointers.set(id, { x, y, btn, shift });
+        this.pinch = null;
         if (this.onUserMove) this.onUserMove();
-      });
-      const end = (e) => { this.pointers.delete(e.pointerId); this.pinch = null; };
-      el.addEventListener('pointerup', end);
-      el.addEventListener('pointercancel', end);
-      el.addEventListener('pointermove', (e) => {
-        const p = this.pointers.get(e.pointerId);
+      };
+      const up = (id) => { this.pointers.delete(id); this.pinch = null; };
+      if (window.PointerEvent) {
+        el.addEventListener('pointerdown', (e) => {
+          try { el.setPointerCapture(e.pointerId); } catch (err) { /* some WebViews refuse capture */ }
+          down(e.pointerId, e.clientX, e.clientY, e.button, e.shiftKey);
+        });
+        el.addEventListener('pointermove', (e) => this.moveTo(e.pointerId, e.clientX, e.clientY));
+        el.addEventListener('pointerup', (e) => up(e.pointerId));
+        el.addEventListener('pointercancel', (e) => up(e.pointerId));
+        el.addEventListener('lostpointercapture', (e) => up(e.pointerId));
+      } else {
+        // older Android WebViews without pointer events
+        const opt = { passive: false };
+        el.addEventListener('touchstart', (e) => { e.preventDefault(); for (const t of e.changedTouches) down('t' + t.identifier, t.clientX, t.clientY, 0, false); }, opt);
+        el.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) this.moveTo('t' + t.identifier, t.clientX, t.clientY); }, opt);
+        const tend = (e) => { for (const t of e.changedTouches) up('t' + t.identifier); };
+        el.addEventListener('touchend', tend); el.addEventListener('touchcancel', tend);
+        el.addEventListener('mousedown', (e) => down('m', e.clientX, e.clientY, e.button, e.shiftKey));
+        window.addEventListener('mousemove', (e) => this.moveTo('m', e.clientX, e.clientY));
+        window.addEventListener('mouseup', () => up('m'));
+      }
+    }
+    moveTo(id, cx, cy) {
+      {
+        const p = this.pointers.get(id);
         if (!p) return;
-        const dx = e.clientX - p.x, dy = e.clientY - p.y;
-        p.x = e.clientX; p.y = e.clientY;
+        const dx = cx - p.x, dy = cy - p.y;
+        p.x = cx; p.y = cy;
         if (this.pointers.size === 1) {
           if (p.btn === 2 || p.btn === 1 || p.shift) this.pan(dx, dy);
           else this.rotate(dx, dy);
@@ -2578,8 +2918,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           this.pinch = { d, cx, cy };
         }
         this.update();
-      });
+      }
     }
+    zoom(k) { this.dist *= k; this.update(); }
     get dist() { return this.offset.length(); }
     set dist(v) { this.offset.setLength(Math.max(0.5, Math.min(100000, v))); }
     rotate(dx, dy) {
@@ -2666,7 +3007,24 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       this.camera.up.set(0, 0, 1);
       this.orbit = new Orbit(this.camera, this.renderer.domElement, () => { this.needsDraw = true; if (this.app.requestRedraw) this.app.requestRedraw(); });
 
-      this.scene.add(new T.HemisphereLight(0xffffff, 0x334155, 1.1));
+      try {
+        // soft studio-like environment so metal parts reflect light
+        const ec = document.createElement('canvas'); ec.width = 256; ec.height = 128;
+        const g = ec.getContext('2d');
+        const grd = g.createLinearGradient(0, 0, 0, 128);
+        grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.42, '#b9c3d1'); grd.addColorStop(0.5, '#6b7685'); grd.addColorStop(1, '#262c35');
+        g.fillStyle = grd; g.fillRect(0, 0, 256, 128);
+        g.fillStyle = 'rgba(255,255,255,0.95)'; g.fillRect(30, 14, 60, 24); g.fillRect(150, 20, 46, 18); g.fillRect(205, 30, 30, 12);
+        const etex = new T.CanvasTexture(ec);
+        etex.mapping = T.EquirectangularReflectionMapping;
+        etex.colorSpace = T.SRGBColorSpace;
+        const pm = new T.PMREMGenerator(this.renderer);
+        this.scene.environment = pm.fromEquirectangular(etex).texture;
+        etex.dispose(); pm.dispose();
+      } catch (e) { /* fall back to plain lights */ }
+      this.renderer.toneMapping = T.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.05;
+      this.scene.add(new T.HemisphereLight(0xffffff, 0x334155, 0.55));
       const dl = new T.DirectionalLight(0xffffff, 1.4);
       dl.position.set(1, -1.5, 2);
       this.scene.add(dl);
@@ -2764,7 +3122,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (!this.ok) return;
       this.clearGroup(this.stockGroup);
       this.hmMesh = null;
-      this.latheGroup = null; this.chuck = null;
+      this.latheGroup = null; this.chuck = null; this.laserTex = null; this.laserGroup = null;
       const s = this.app.settings;
       const box = this.app.getStockBox();
       const w = box.max[0] - box.min[0], h = box.max[1] - box.min[1], d = Math.max(0.1, box.max[2] - box.min[2]);
@@ -2773,17 +3131,19 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         this.buildHeightmapMesh();
         return;
       }
+      if (s.mode === 'laser' && this.app.laserSim && s.simulate) { this.buildLaserSheet(); return; }
       if (!s.showStock) return;
       const laser = s.mode === 'laser';
+      const pm = this.app.getMaterial();
       const geo = new T.BoxGeometry(w, h, d);
       const mat = new T.MeshStandardMaterial({
-        color: laser ? (s.burnPreview ? 0xd6b48a : 0x94a3b8) : 0xc7a77a,
-        transparent: true, opacity: laser ? 0.85 : 0.35, roughness: 0.8, depthWrite: !(!laser), side: T.FrontSide
+        color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough,
+        transparent: true, opacity: laser ? 0.9 : 0.4, depthWrite: !(!laser), side: T.FrontSide
       });
       const mesh = new T.Mesh(geo, mat);
       mesh.position.set(box.min[0] + w / 2, box.min[1] + h / 2, box.min[2] + d / 2);
       this.stockGroup.add(mesh);
-      const edges = new T.LineSegments(new T.EdgesGeometry(geo), new T.LineBasicMaterial({ color: 0x8b6b45, transparent: true, opacity: 0.8 }));
+      const edges = new T.LineSegments(new T.EdgesGeometry(geo), new T.LineBasicMaterial({ color: new T.Color(pm.color).multiplyScalar(0.6), transparent: true, opacity: 0.8 }));
       edges.position.copy(mesh.position);
       edges.userData.noCap = true;
       this.stockGroup.add(edges);
@@ -2842,7 +3202,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
       geo.setAttribute('color', new T.BufferAttribute(col, 3));
       geo.setIndex(idx);
-      const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: T.FrontSide, flatShading: false });
+      const pmat = this.app.getMaterial();
+      const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: pmat.rough, metalness: pmat.metal, side: T.FrontSide, flatShading: false,
+        transparent: pmat.opacity < 1, opacity: pmat.opacity });
       this.hmMesh = new T.Mesh(geo, mat);
       this.stockGroup.add(this.hmMesh);
       this.hmVersion = -1;
@@ -2859,26 +3221,41 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       const pos = geo.attributes.position.array, col = geo.attributes.color.array;
       const n = hm.nx * hm.ny;
       const range = Math.max(0.001, hm.top - hm.bottom);
-      const mat = this.app.settings.material;
-      const base = mat === 'aluminum' ? [0.78, 0.8, 0.84] : mat === 'acrylic' ? [0.55, 0.75, 0.95] : mat === 'foam' ? [0.95, 0.85, 0.45] : [0.85, 0.68, 0.45];
-      const cut = mat === 'aluminum' ? [0.55, 0.6, 0.7] : mat === 'acrylic' ? [0.3, 0.5, 0.85] : mat === 'foam' ? [0.85, 0.55, 0.2] : [0.62, 0.42, 0.22];
+      const pm = this.app.getMaterial();
+      const base = pm.rgb, cut = pm.cutRgb;
+      // vertex colours are linear in three.js: convert the sRGB material colours
+      const lin = (c) => c.map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+      const B = lin(base), C = lin(cut);
+      if (!this.hmGrain || this.hmGrain.length !== n || this.hmGrainKey !== pm.key + pm.grain) {
+        this.hmGrain = new Float32Array(n);
+        this.hmGrainKey = pm.key + pm.grain;
+        if (pm.grain) for (let i = 0; i < n; i++) this.hmGrain[i] = Materials.grain(pos[i * 3], pos[i * 3 + 1]) * pm.grain;
+      }
+      // light 3x3 smoothing of the displayed surface hides the grid stair-steps on curved walls
+      const H = hm.h, nx = hm.nx, ny = hm.ny;
       for (let i = 0; i < n; i++) {
-        const z = hm.h[i];
-        pos[i * 3 + 2] = z;
+        const z = H[i];
+        const ix = i % nx, iy = (i - ix) / nx;
+        let zd = z;
+        if (ix > 0 && iy > 0 && ix < nx - 1 && iy < ny - 1) {
+          zd = (4 * z + 2 * (H[i - 1] + H[i + 1] + H[i - nx] + H[i + nx]) + H[i - nx - 1] + H[i - nx + 1] + H[i + nx - 1] + H[i + nx + 1]) / 16;
+        }
+        pos[i * 3 + 2] = zd;
         const t = (hm.top - z) / range;
-        const k = t > 0.0005 ? 0.35 + 0.65 * t : 0;
-        col[i * 3] = base[0] + (cut[0] - base[0]) * k;
-        col[i * 3 + 1] = base[1] + (cut[1] - base[1]) * k;
-        col[i * 3 + 2] = base[2] + (cut[2] - base[2]) * k;
-        if (z <= hm.bottom + 1e-4) { col[i * 3] *= 0.4; col[i * 3 + 1] *= 0.4; col[i * 3 + 2] *= 0.4; }
+        const g = 1 + this.hmGrain[i];
+        if (t < 0.0005) { col[i * 3] = B[0] * g; col[i * 3 + 1] = B[1] * g; col[i * 3 + 2] = B[2] * g; continue; }
+        // machined surface: cut colour, slightly darker deeper down (less light reaches it)
+        const shade = (1 - 0.3 * t) * (1 + this.hmGrain[i] * 0.5);
+        col[i * 3] = C[0] * shade; col[i * 3 + 1] = C[1] * shade; col[i * 3 + 2] = C[2] * shade;
+        if (z <= hm.bottom + 1e-4) { col[i * 3] *= 0.25; col[i * 3 + 1] *= 0.25; col[i * 3 + 2] *= 0.25; }
       }
       const wb = n;
       for (let w = 0; w < this.wallMap.length; w++) {
         const vt = wb + w * 2;
         pos[vt * 3 + 2] = hm.h[this.wallMap[w]];
-        const c = base;
-        col[vt * 3] = c[0] * 0.85; col[vt * 3 + 1] = c[1] * 0.85; col[vt * 3 + 2] = c[2] * 0.85;
-        col[vt * 3 + 3] = c[0] * 0.7; col[vt * 3 + 4] = c[1] * 0.7; col[vt * 3 + 5] = c[2] * 0.7;
+        const c = B;
+        col[vt * 3] = c[0] * 0.92; col[vt * 3 + 1] = c[1] * 0.92; col[vt * 3 + 2] = c[2] * 0.92;
+        col[vt * 3 + 3] = c[0] * 0.8; col[vt * 3 + 4] = c[1] * 0.8; col[vt * 3 + 5] = c[2] * 0.8;
       }
       geo.attributes.position.needsUpdate = true;
       geo.attributes.color.needsUpdate = true;
@@ -2890,6 +3267,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     buildTool(latheTool) {
       if (!this.ok) return;
       this.clearGroup(this.tool);
+      this.cutter = null;
       const s = this.app.settings;
       if (s.mode === 'lathe') { this.buildLatheTool(latheTool || { type: 'turn' }); return; }
       if (s.mode === 'laser') {
@@ -2903,35 +3281,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         this.glow = new T.Mesh(new T.SphereGeometry(1.2, 16, 12), new T.MeshBasicMaterial({ color: 0xffd0a0, transparent: true, opacity: 0.9 }));
         this.tool.add(head, nozzle, this.beam, this.glow);
       } else {
-        const r = Math.max(0.1, s.toolDia / 2);
-        const flute = Math.max(r * 6, 6);
-        let tip;
-        const mat = new T.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.25 });
-        if (s.toolType === 'ball') {
-          tip = new T.Group();
-          const sph = new T.Mesh(new T.SphereGeometry(r, 20, 12), mat);
-          sph.position.z = r;
-          const cyl = new T.Mesh(new T.CylinderGeometry(r, r, flute - r, 20), mat);
-          cyl.rotation.x = Math.PI / 2; cyl.position.z = r + (flute - r) / 2;
-          tip.add(sph, cyl);
-        } else if (s.toolType === 'vbit') {
-          tip = new T.Group();
-          const hgt = r / Math.tan((s.vAngle || 90) * Math.PI / 360);
-          const cone = new T.Mesh(new T.ConeGeometry(r, hgt, 24), mat);
-          cone.rotation.x = -Math.PI / 2; cone.position.z = hgt / 2;
-          const cyl = new T.Mesh(new T.CylinderGeometry(r, r, flute, 20), mat);
-          cyl.rotation.x = Math.PI / 2; cyl.position.z = hgt + flute / 2;
-          tip.add(cone, cyl);
-        } else {
-          tip = new T.Mesh(new T.CylinderGeometry(r, r, flute, 24), mat);
-          tip.rotation.x = Math.PI / 2; tip.position.z = flute / 2;
-        }
-        const shank = new T.Mesh(new T.CylinderGeometry(Math.max(r, 1.5), Math.max(r, 1.5), flute * 1.2, 20), new T.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.8, roughness: 0.35 }));
-        shank.rotation.x = Math.PI / 2; shank.position.z = flute * 1.6 + (s.toolType === 'vbit' ? r : 0);
-        const holder = new T.Mesh(new T.CylinderGeometry(Math.max(r * 2.5, 6), Math.max(r * 1.8, 4), flute, 24), new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.4 }));
-        holder.rotation.x = Math.PI / 2; holder.position.z = flute * 2.7 + (s.toolType === 'vbit' ? r : 0);
-        this.tool.add(tip, shank, holder);
+        this.buildEndMill(s);
         this.beam = this.glow = null;
+        this.needsDraw = true;
+        return;
       }
       this.needsDraw = true;
     }
@@ -2979,8 +3332,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       const pa = new T.BufferAttribute(pos, 3), ca = new T.BufferAttribute(col, 3);
       const g1 = new T.BufferGeometry(); g1.setAttribute('position', pa); g1.setAttribute('color', ca);
       const g2 = new T.BufferGeometry(); g2.setAttribute('position', pa); g2.setAttribute('color', ca);
-      this.ghost = new T.LineSegments(g1, new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.22, depthWrite: false }));
-      this.done = new T.LineSegments(g2, new T.LineBasicMaterial({ vertexColors: true }));
+      const simOn = !!(this.app.heightmap || this.app.latheSim || this.app.laserSim);
+      this.ghost = new T.LineSegments(g1, new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: simOn ? 0.12 : 0.22, depthWrite: false }));
+      this.done = new T.LineSegments(g2, new T.LineBasicMaterial({ vertexColors: true, transparent: simOn, opacity: simOn ? 0.35 : 1, depthWrite: !simOn }));
       this.ghost.frustumCulled = this.done.frustumCulled = false;
       this.pathGroup.add(this.ghost, this.done);
       this.pathGroup.visible = this.showPath && !this.partOnly;
@@ -3045,7 +3399,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
             this.lastSpin = now;
             if (m.spindle !== 5 && this.app.playing) this.chuck.rotation.x += dt * Math.min(m.rpm || 0, 150) / 60 * Math.PI * 2 * (m.spindle === 4 ? 1 : -1);
           }
-        } else this.tool.position.set(pos.x, pos.y, pos.z);
+        } else {
+          this.tool.position.set(pos.x, pos.y, pos.z);
+          if (this.cutter) {
+            const now = performance.now();
+            const dt = this.lastSpin ? Math.min(0.1, (now - this.lastSpin) / 1000) : 0;
+            this.lastSpin = now;
+            if (m.spindle !== 5 && this.app.playing) this.cutter.rotation.z += dt * 9 * (m.spindle === 4 ? 1 : -1);
+          }
+        }
         if (this.beam) {
           const on = m.laser && pos.f < 1;
           this.beam.visible = on; this.glow.visible = on;
@@ -3060,13 +3422,52 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         this.curLine.visible = false;
       }
       this.updateHeightmapMesh();
+      this.updateLaserMesh();
       this.needsDraw = true;
     }
 
     latheMaterial() {
-      const m = this.app.settings.material;
-      const col = m === 'wood' ? 0xc7a77a : m === 'acrylic' ? 0x93c5fd : m === 'foam' ? 0xd4a94a : 0xb8c2cc;
-      return new T.MeshStandardMaterial({ color: col, metalness: m === 'aluminum' ? 0.55 : 0.15, roughness: m === 'aluminum' ? 0.35 : 0.7, side: T.FrontSide, flatShading: true });
+      const pm = this.app.getMaterial();
+      return new T.MeshStandardMaterial({ color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough, side: T.FrontSide, flatShading: true,
+        transparent: pm.opacity < 1, opacity: pm.opacity });
+    }
+
+    // laser sheet: stacked textured layers so cut-outs look like real holes in a solid sheet
+    buildLaserSheet() {
+      const sim = this.app.laserSim;
+      const pm = this.app.getMaterial();
+      const w = sim.nx * sim.cell, h = sim.ny * sim.cell;
+      const thick = Math.max(0.1, sim.box.max[2] - sim.box.min[2]);
+      const cv = sim.getCanvas(!!this.app.settings.laserParts);
+      this.laserTex = new T.CanvasTexture(cv);
+      this.laserTex.colorSpace = T.SRGBColorSpace;
+      this.laserTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+      this.laserPaint = sim.paintCount;
+      const clear = pm.opacity < 1;
+      const layers = clear ? 2 : Math.max(3, Math.min(9, Math.round(thick / 0.35) + 1));
+      this.laserGroup = new T.Group();
+      for (let k = 0; k < layers; k++) {
+        const f = k / (layers - 1);
+        const tint = k === 0 ? 1 : k === layers - 1 ? 0.78 : 0.5; // inner layers read as darker kerf walls
+        const m = new T.MeshStandardMaterial({
+          map: this.laserTex, color: new T.Color(tint, tint, tint), roughness: pm.rough, metalness: 0,
+          alphaTest: clear ? 0.02 : 0.5, transparent: clear, side: T.DoubleSide, depthWrite: !clear
+        });
+        const mesh = new T.Mesh(new T.PlaneGeometry(w, h), m);
+        mesh.position.set(sim.box.min[0] + w / 2, sim.box.min[1] + h / 2, sim.box.max[2] - f * thick);
+        mesh.userData.noCap = true;
+        this.laserGroup.add(mesh);
+      }
+      this.stockGroup.add(this.laserGroup);
+      this.applySection();
+      this.needsDraw = true;
+    }
+
+    updateLaserMesh() {
+      const sim = this.app.laserSim;
+      if (!this.ok || !sim || !this.laserTex) return;
+      sim.getCanvas(!!this.app.settings.laserParts);
+      if (this.laserPaint !== sim.paintCount) { this.laserPaint = sim.paintCount; this.laserTex.needsUpdate = true; this.needsDraw = true; }
     }
 
     buildLathe() {
@@ -3126,6 +3527,75 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       this.latheGroup.add(mesh);
       this.applySection();
       this.needsDraw = true;
+    }
+
+    // carbide cutter with helical flutes, shank and a compact ER collet nut
+    buildEndMill(s) {
+      const r = Math.max(0.05, s.toolDia / 2);
+      const D = 2 * r;
+      const type = s.toolType || 'flat';
+      const fluteLen = Math.max(3, Math.min(3 * D, 25));
+      const flutes = D >= 8 && type === 'flat' ? 3 : 2;
+      const tipH = type === 'ball' ? r : type === 'vbit' ? r / Math.tan((s.vAngle || 90) * Math.PI / 360) : 0;
+      const bodyLen = Math.max(fluteLen, tipH + D);
+      const twist = Math.tan(30 * Math.PI / 180) / r; // 30 degree helix
+      const na = 56, nz = Math.max(24, Math.round(bodyLen / Math.max(0.15, r * 0.15)));
+      const posA = [], idx = [];
+      const envelope = (z) => {
+        if (type === 'ball' && z < r) return Math.sqrt(Math.max(0, r * r - (r - z) * (r - z)));
+        if (type === 'vbit' && z < tipH) return r * z / tipH;
+        return r;
+      };
+      for (let k = 0; k <= nz; k++) {
+        const z = bodyLen * k / nz;
+        const re = envelope(z);
+        for (let a = 0; a <= na; a++) {
+          const th = (a / na) * Math.PI * 2;
+          let u = (th * flutes + z * twist * flutes) / (Math.PI * 2);
+          u -= Math.floor(u);
+          const gully = Math.pow(0.5 - 0.5 * Math.cos(u * Math.PI * 2), 2.2); // deep flute between sharp lands
+          const rad = re * (1 - 0.34 * gully);
+          posA.push(rad * Math.cos(th), rad * Math.sin(th), z);
+        }
+      }
+      for (let k = 0; k < nz; k++) for (let a = 0; a < na; a++) {
+        const p = k * (na + 1) + a, q = p + 1, p2 = p + na + 1, q2 = p2 + 1;
+        idx.push(p, q, p2, q, q2, p2);
+      }
+      if (type === 'flat') { // flat end face
+        const c = posA.length / 3;
+        posA.push(0, 0, 0);
+        for (let a = 0; a < na; a++) idx.push(c, a + 1, a);
+      }
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(posA, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const carbide = new T.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.95, roughness: 0.22 });
+      const shankMat = new T.MeshStandardMaterial({ color: 0xaeb5bf, metalness: 0.9, roughness: 0.3 });
+      const nutMat = new T.MeshStandardMaterial({ color: 0x9aa1ab, metalness: 0.9, roughness: 0.25 });
+      const cutter = new T.Group();
+      cutter.add(new T.Mesh(g, carbide));
+      // shank (3 mm minimum), with a short neck to the flutes
+      const rs = Math.max(r, 1.5);
+      const shankLen = Math.max(8, Math.min(2 * D, 20));
+      const neck = new T.Mesh(new T.CylinderGeometry(rs, r * 0.98, Math.max(0.5, Math.abs(rs - r) * 1.5), 32), shankMat);
+      neck.rotation.x = Math.PI / 2; neck.position.z = bodyLen + Math.max(0.5, Math.abs(rs - r) * 1.5) / 2;
+      const neckH = Math.max(0.5, Math.abs(rs - r) * 1.5);
+      const shank = new T.Mesh(new T.CylinderGeometry(rs, rs, shankLen, 32), shankMat);
+      shank.rotation.x = Math.PI / 2; shank.position.z = bodyLen + neckH + shankLen / 2;
+      cutter.add(neck, shank);
+      // ER collet nut: knurled ring + chamfer, sized to the shank
+      const nutR = Math.max(rs + 4, Math.min(rs * 2.6, 14));
+      const nutH = Math.max(6, nutR * 0.7);
+      const zNut = bodyLen + neckH + shankLen * 0.65;
+      const nut = new T.Mesh(new T.CylinderGeometry(nutR, nutR * 0.82, nutH, 40), nutMat);
+      nut.rotation.x = Math.PI / 2; nut.position.z = zNut + nutH / 2;
+      const holder = new T.Mesh(new T.CylinderGeometry(nutR * 1.05, nutR * 1.05, nutH * 1.2, 40), new T.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.7, roughness: 0.35 }));
+      holder.rotation.x = Math.PI / 2; holder.position.z = zNut + nutH + nutH * 0.6;
+      cutter.add(nut, holder);
+      this.cutter = cutter;
+      this.tool.add(cutter);
     }
 
     buildLatheTool(tt) {
@@ -3222,6 +3692,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
             o.add(cap);
           }
           cap.visible = !!planes;
+          cap.material.color.set(o.userData.capColor || this.app.getMaterial().cut);
           setMat(cap.material, true);
         }
       }
@@ -3956,14 +4427,16 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     rapidRate: 3000, defaultFeed: 500, homeZ: 50,
     stockAuto: true, stockX: 0, stockY: 0, stockW: 100, stockH: 80, stockT: 12,
     material: 'wood', showStock: true,
-    toolDia: 6, toolType: 'flat', vAngle: 90, simRes: 280,
+    toolDia: 6, toolType: 'flat', vAngle: 90, simRes: 360,
     laserMaxS: 1000, kerf: 0.15, laserWatt: 10, sheetT: 3,
     view: '3d', rapids: true, width: false, simulate: true, burnPreview: true, path3d: true,
     speed: 10, follow: true,
     latheDialect: 'fanuc', latheDiam: true, latheMaxRpm: 3000, latheHomeX: 150, latheHomeZ: 100,
     latheNose: 0.4, latheEdge: 1.5, latheDrill: 20, latheD: 50, latheL: 80, latheFace: 0.5, latheBore: 0,
     latheTools: '1:turn, 2:turn, 3:groove:3, 4:drill:20, 5:bore, 6:thread',
-    partOnly: false, orbitMode: 'free'
+    partOnly: false, orbitMode: 'free',
+    materials: { cnc: { key: 'wood', color: '' }, laser: { key: 'plywood', color: '' }, lathe: { key: 'steel', color: '' } },
+    laserParts: false, settingsVersion: 3
   };
 
   const THEMES = {
@@ -3993,6 +4466,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   function load(key, def) { try { const v = localStorage.getItem(STORE + key); return v === null ? def : JSON.parse(v); } catch (e) { return def; } }
   function save(key, v) { try { localStorage.setItem(STORE + key, JSON.stringify(v)); } catch (e) { /* quota */ } }
   Object.assign(app.settings, load('settings', {}));
+  app.settings.materials = JSON.parse(JSON.stringify(app.settings.materials || DEFAULTS.materials));
+  for (const k of ['cnc', 'laser', 'lathe']) if (!app.settings.materials[k]) app.settings.materials[k] = Object.assign({}, DEFAULTS.materials[k]);
+  if ((app.settings.settingsVersion || 1) < 3) {
+    // older versions: finer material simulation and the new material list
+    app.settings.simRes = Math.max(app.settings.simRes || 0, 360);
+    const legacy = { wood: 'wood', aluminum: 'aluminum', acrylic: 'acrylic', foam: 'foam' };
+    if (legacy[app.settings.material]) app.settings.materials.cnc = { key: legacy[app.settings.material], color: '' };
+    app.settings.simulate = true;
+    app.settings.settingsVersion = 3;
+  }
+  app.getMaterial = () => Materials.resolve(app.settings.mode, app.settings);
 
   // ---------- toast ----------
   let toastTimer;
@@ -4151,6 +4635,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         tools: LatheGCode.parseToolTable(s.latheTools), nose: s.latheNose, edge: s.latheEdge, drillD: s.latheDrill
       });
     } else app.latheSim = null;
+    if (s.mode === 'laser' && s.simulate && app.result && app.result.moves.length) {
+      app.laserSim = new LaserSim(app.getStockBox(), { kerf: s.kerf, watt: s.laserWatt, maxS: s.laserMaxS, thickness: s.sheetT, mat: app.getMaterial() });
+    } else app.laserSim = null;
     view3d.buildStock();
   }
 
@@ -4172,6 +4659,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       h += row('เวลาที่เลเซอร์เปิด', GCode.formatTime(st.laserTime));
       h += row('S สูงสุด', st.maxS + ' (' + fmt(st.maxS / s.laserMaxS * 100, 0) + '%)');
       h += row('พลังงานโดยประมาณ', fmt(st.laserTime * s.laserWatt * (st.maxS / s.laserMaxS || 0) / 3600, 2) + ' Wh');
+      if (app.laserSim) {
+        const pm = app.getMaterial();
+        h += row('วัสดุ', pm.name + ' ' + s.sheetT + ' mm (เลเซอร์ ' + s.laserWatt + ' W)');
+        h += row('ชิ้นที่ตัดขาด', '<span id="partsOut">-</span>');
+        h += '<dt></dt><dd id="cutHint" style="color:var(--warn);font-size:12px"></dd>';
+      }
     }
     if (st.dwell) h += row('หน่วงเวลา', fmt(st.dwell) + ' s');
     h += '<div class="sec">ขอบเขต</div>';
@@ -4276,8 +4769,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
   bindOpt('#optRapids', 'rapids', () => { view2d.showRapids = view3d.showRapids = app.settings.rapids; view2d.invalidate(); if (app.result) view3d.setResult(app.result); });
   bindOpt('#optWidth', 'width', () => { view2d.showToolWidth = app.settings.width; view2d.invalidate(); });
-  bindOpt('#optSim', 'simulate', () => { rebuildSim(); renderStats(); });
-  bindOpt('#optBurn', 'burnPreview', () => { applyTheme(); view2d.invalidate(); view3d.buildStock(); });
+  bindOpt('#optSim', 'simulate', () => { rebuildSim(); if (app.result) view3d.setResult(app.result); view2d.invalidate(); renderStats(); });
+  bindOpt('#optParts', 'laserParts', () => { view3d.updateLaserMesh(); view2d.invalidate(); });
 
   // ---------- part-only view, rotation, section ----------
   const btnPart = $('#btnPartOnly');
@@ -4302,9 +4795,72 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     };
     let timer = null;
     const stop = () => { clearInterval(timer); timer = null; };
+    if (!window.PointerEvent) { b.addEventListener('click', step); return; }
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); step(); stop(); timer = setInterval(step, 120); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
   });
+  $$('.rotpad [data-zoom]').forEach((b) => {
+    const k = b.dataset.zoom === 'in' ? 1 / 1.2 : 1.2;
+    let timer = null;
+    const stop = () => { clearInterval(timer); timer = null; };
+    if (!window.PointerEvent) { b.addEventListener('click', () => view3d.ok && view3d.orbit.zoom(k)); return; }
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (view3d.ok) view3d.orbit.zoom(k); stop(); timer = setInterval(() => view3d.ok && view3d.orbit.zoom(k), 140); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
+  });
+  $('.rotpad [data-act=fit]').addEventListener('click', () => { view3d.view('iso'); frame(true); });
+
+  // ---------- material / colour picker ----------
+  const matPop = $('#matPop'), btnColor = $('#btnColor');
+  function applyMaterialChange() {
+    persistSettings();
+    rebuildSim();
+    if (app.result) view3d.setResult(app.result);
+    view3d.applySection();
+    view2d.invalidate();
+    renderStats();
+    renderMatPop();
+    frame(true);
+  }
+  function renderMatPop() {
+    const mode = app.settings.mode;
+    const sel = app.settings.materials[mode];
+    const cur = app.getMaterial();
+    const list = $('#matList');
+    list.innerHTML = '';
+    Materials.FOR_MODE[mode].forEach((key) => {
+      const p = Materials.LIST[key];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = key === cur.key && !cur.custom ? 'on' : '';
+      b.innerHTML = '<i style="background:' + p.color + '"></i>' + p.name;
+      b.addEventListener('click', () => { app.settings.materials[mode] = { key, color: '' }; applyMaterialChange(); });
+      list.appendChild(b);
+    });
+    const sw = $('#matSwatches');
+    sw.innerHTML = '';
+    Materials.SWATCHES.forEach((c) => {
+      const i = document.createElement('i');
+      i.style.background = c; i.title = c;
+      if (cur.custom && cur.color.toLowerCase() === c) i.className = 'on';
+      i.addEventListener('click', () => { app.settings.materials[mode] = { key: sel.key || cur.key, color: c }; applyMaterialChange(); });
+      sw.appendChild(i);
+    });
+    $('#matColor').value = cur.color;
+    $('#matHint').textContent = 'ใช้อยู่: ' + cur.name + (cur.custom ? ' (สีเอง ' + cur.color + ')' : '') + ' – หน้าตัดใช้สีเดียวกันแบบอ่อนกว่า' +
+      (mode === 'laser' ? ' · วัสดุมีผลกับรอยไหม้และพลังงานที่ตัดทะลุ' : '');
+  }
+  $('#matColor').addEventListener('input', (e) => {
+    const mode = app.settings.mode;
+    app.settings.materials[mode] = { key: app.getMaterial().key, color: e.target.value };
+    applyMaterialChange();
+  });
+  btnColor.addEventListener('click', () => {
+    const open = matPop.classList.toggle('hidden') === false;
+    btnColor.classList.toggle('on', open);
+    if (open) renderMatPop();
+  });
+  $('#matClose').addEventListener('click', () => { matPop.classList.add('hidden'); btnColor.classList.remove('on'); });
+
   btnRot.addEventListener('click', () => {
     view3d.autoRotate = !view3d.autoRotate;
     btnRot.classList.toggle('on', view3d.autoRotate);
@@ -4443,6 +4999,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   function switchMode(mode) {
     const prev = app.settings.mode;
     setMode(mode, true);
+    if (!matPop.classList.contains('hidden')) renderMatPop();
     app._latheStock = null; app._autoBox = null;
     app.onModeChangedSection();
     // lathe and mill programs are not interchangeable: load an example when switching to/from lathe
@@ -4565,6 +5122,24 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (finished || now - lastHmUpdate > 120) { view3d.updateLatheMesh(); lastHmUpdate = now; }
       if (!finished) kick();
       if (finished) { const v = $('#volOut'); if (v) v.textContent = (app.latheSim.volumeRemoved() / 1000).toFixed(2) + ' cm³'; }
+    } else if (app.laserSim) {
+      const finished = app.laserSim.carveTo(r.moves, doneIdx, atEnd ? null : pos, 14);
+      app.needCarve = !finished;
+      const now = performance.now();
+      if (finished || now - lastHmUpdate > 150) { view3d.updateLaserMesh(); lastHmUpdate = now; }
+      if (!finished) kick();
+      if (finished) {
+        const v = $('#partsOut');
+        if (v && app.laserSim.statVersion !== app.laserSim.version) {
+          app.laserSim.statVersion = app.laserSim.version;
+          let thr = 0; const E = app.laserSim.E, lim = app.laserSim.cutLimit;
+          for (let i = 0; i < E.length; i++) if (E[i] >= lim) thr++;
+          const n = app.laserSim.classify().count;
+          v.textContent = thr ? n + ' ชิ้น' : 'ยังไม่ทะลุ';
+          const hint = $('#cutHint');
+          if (hint) hint.textContent = thr ? '' : 'ต้องใช้พลังงาน ≥ ' + lim.toFixed(1) + ' J/mm (เพิ่มกำลัง/รอบ หรือลดความเร็ว)';
+        }
+      }
     } else app.needCarve = false;
     const vis2 = app.settings.view !== '3d', vis3 = app.settings.view !== '2d';
     const drawPos = Object.assign({}, pos, { i: atEnd ? r.moves.length : pos.i });

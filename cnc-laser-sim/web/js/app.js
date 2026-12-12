@@ -11,14 +11,16 @@
     rapidRate: 3000, defaultFeed: 500, homeZ: 50,
     stockAuto: true, stockX: 0, stockY: 0, stockW: 100, stockH: 80, stockT: 12,
     material: 'wood', showStock: true,
-    toolDia: 6, toolType: 'flat', vAngle: 90, simRes: 280,
+    toolDia: 6, toolType: 'flat', vAngle: 90, simRes: 360,
     laserMaxS: 1000, kerf: 0.15, laserWatt: 10, sheetT: 3,
     view: '3d', rapids: true, width: false, simulate: true, burnPreview: true, path3d: true,
     speed: 10, follow: true,
     latheDialect: 'fanuc', latheDiam: true, latheMaxRpm: 3000, latheHomeX: 150, latheHomeZ: 100,
     latheNose: 0.4, latheEdge: 1.5, latheDrill: 20, latheD: 50, latheL: 80, latheFace: 0.5, latheBore: 0,
     latheTools: '1:turn, 2:turn, 3:groove:3, 4:drill:20, 5:bore, 6:thread',
-    partOnly: false, orbitMode: 'free'
+    partOnly: false, orbitMode: 'free',
+    materials: { cnc: { key: 'wood', color: '' }, laser: { key: 'plywood', color: '' }, lathe: { key: 'steel', color: '' } },
+    laserParts: false, settingsVersion: 3
   };
 
   const THEMES = {
@@ -48,6 +50,17 @@
   function load(key, def) { try { const v = localStorage.getItem(STORE + key); return v === null ? def : JSON.parse(v); } catch (e) { return def; } }
   function save(key, v) { try { localStorage.setItem(STORE + key, JSON.stringify(v)); } catch (e) { /* quota */ } }
   Object.assign(app.settings, load('settings', {}));
+  app.settings.materials = JSON.parse(JSON.stringify(app.settings.materials || DEFAULTS.materials));
+  for (const k of ['cnc', 'laser', 'lathe']) if (!app.settings.materials[k]) app.settings.materials[k] = Object.assign({}, DEFAULTS.materials[k]);
+  if ((app.settings.settingsVersion || 1) < 3) {
+    // older versions: finer material simulation and the new material list
+    app.settings.simRes = Math.max(app.settings.simRes || 0, 360);
+    const legacy = { wood: 'wood', aluminum: 'aluminum', acrylic: 'acrylic', foam: 'foam' };
+    if (legacy[app.settings.material]) app.settings.materials.cnc = { key: legacy[app.settings.material], color: '' };
+    app.settings.simulate = true;
+    app.settings.settingsVersion = 3;
+  }
+  app.getMaterial = () => Materials.resolve(app.settings.mode, app.settings);
 
   // ---------- toast ----------
   let toastTimer;
@@ -206,6 +219,9 @@
         tools: LatheGCode.parseToolTable(s.latheTools), nose: s.latheNose, edge: s.latheEdge, drillD: s.latheDrill
       });
     } else app.latheSim = null;
+    if (s.mode === 'laser' && s.simulate && app.result && app.result.moves.length) {
+      app.laserSim = new LaserSim(app.getStockBox(), { kerf: s.kerf, watt: s.laserWatt, maxS: s.laserMaxS, thickness: s.sheetT, mat: app.getMaterial() });
+    } else app.laserSim = null;
     view3d.buildStock();
   }
 
@@ -227,6 +243,12 @@
       h += row('เวลาที่เลเซอร์เปิด', GCode.formatTime(st.laserTime));
       h += row('S สูงสุด', st.maxS + ' (' + fmt(st.maxS / s.laserMaxS * 100, 0) + '%)');
       h += row('พลังงานโดยประมาณ', fmt(st.laserTime * s.laserWatt * (st.maxS / s.laserMaxS || 0) / 3600, 2) + ' Wh');
+      if (app.laserSim) {
+        const pm = app.getMaterial();
+        h += row('วัสดุ', pm.name + ' ' + s.sheetT + ' mm (เลเซอร์ ' + s.laserWatt + ' W)');
+        h += row('ชิ้นที่ตัดขาด', '<span id="partsOut">-</span>');
+        h += '<dt></dt><dd id="cutHint" style="color:var(--warn);font-size:12px"></dd>';
+      }
     }
     if (st.dwell) h += row('หน่วงเวลา', fmt(st.dwell) + ' s');
     h += '<div class="sec">ขอบเขต</div>';
@@ -331,8 +353,8 @@
   }
   bindOpt('#optRapids', 'rapids', () => { view2d.showRapids = view3d.showRapids = app.settings.rapids; view2d.invalidate(); if (app.result) view3d.setResult(app.result); });
   bindOpt('#optWidth', 'width', () => { view2d.showToolWidth = app.settings.width; view2d.invalidate(); });
-  bindOpt('#optSim', 'simulate', () => { rebuildSim(); renderStats(); });
-  bindOpt('#optBurn', 'burnPreview', () => { applyTheme(); view2d.invalidate(); view3d.buildStock(); });
+  bindOpt('#optSim', 'simulate', () => { rebuildSim(); if (app.result) view3d.setResult(app.result); view2d.invalidate(); renderStats(); });
+  bindOpt('#optParts', 'laserParts', () => { view3d.updateLaserMesh(); view2d.invalidate(); });
 
   // ---------- part-only view, rotation, section ----------
   const btnPart = $('#btnPartOnly');
@@ -357,9 +379,72 @@
     };
     let timer = null;
     const stop = () => { clearInterval(timer); timer = null; };
+    if (!window.PointerEvent) { b.addEventListener('click', step); return; }
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); step(); stop(); timer = setInterval(step, 120); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
   });
+  $$('.rotpad [data-zoom]').forEach((b) => {
+    const k = b.dataset.zoom === 'in' ? 1 / 1.2 : 1.2;
+    let timer = null;
+    const stop = () => { clearInterval(timer); timer = null; };
+    if (!window.PointerEvent) { b.addEventListener('click', () => view3d.ok && view3d.orbit.zoom(k)); return; }
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (view3d.ok) view3d.orbit.zoom(k); stop(); timer = setInterval(() => view3d.ok && view3d.orbit.zoom(k), 140); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
+  });
+  $('.rotpad [data-act=fit]').addEventListener('click', () => { view3d.view('iso'); frame(true); });
+
+  // ---------- material / colour picker ----------
+  const matPop = $('#matPop'), btnColor = $('#btnColor');
+  function applyMaterialChange() {
+    persistSettings();
+    rebuildSim();
+    if (app.result) view3d.setResult(app.result);
+    view3d.applySection();
+    view2d.invalidate();
+    renderStats();
+    renderMatPop();
+    frame(true);
+  }
+  function renderMatPop() {
+    const mode = app.settings.mode;
+    const sel = app.settings.materials[mode];
+    const cur = app.getMaterial();
+    const list = $('#matList');
+    list.innerHTML = '';
+    Materials.FOR_MODE[mode].forEach((key) => {
+      const p = Materials.LIST[key];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = key === cur.key && !cur.custom ? 'on' : '';
+      b.innerHTML = '<i style="background:' + p.color + '"></i>' + p.name;
+      b.addEventListener('click', () => { app.settings.materials[mode] = { key, color: '' }; applyMaterialChange(); });
+      list.appendChild(b);
+    });
+    const sw = $('#matSwatches');
+    sw.innerHTML = '';
+    Materials.SWATCHES.forEach((c) => {
+      const i = document.createElement('i');
+      i.style.background = c; i.title = c;
+      if (cur.custom && cur.color.toLowerCase() === c) i.className = 'on';
+      i.addEventListener('click', () => { app.settings.materials[mode] = { key: sel.key || cur.key, color: c }; applyMaterialChange(); });
+      sw.appendChild(i);
+    });
+    $('#matColor').value = cur.color;
+    $('#matHint').textContent = 'ใช้อยู่: ' + cur.name + (cur.custom ? ' (สีเอง ' + cur.color + ')' : '') + ' – หน้าตัดใช้สีเดียวกันแบบอ่อนกว่า' +
+      (mode === 'laser' ? ' · วัสดุมีผลกับรอยไหม้และพลังงานที่ตัดทะลุ' : '');
+  }
+  $('#matColor').addEventListener('input', (e) => {
+    const mode = app.settings.mode;
+    app.settings.materials[mode] = { key: app.getMaterial().key, color: e.target.value };
+    applyMaterialChange();
+  });
+  btnColor.addEventListener('click', () => {
+    const open = matPop.classList.toggle('hidden') === false;
+    btnColor.classList.toggle('on', open);
+    if (open) renderMatPop();
+  });
+  $('#matClose').addEventListener('click', () => { matPop.classList.add('hidden'); btnColor.classList.remove('on'); });
+
   btnRot.addEventListener('click', () => {
     view3d.autoRotate = !view3d.autoRotate;
     btnRot.classList.toggle('on', view3d.autoRotate);
@@ -498,6 +583,7 @@
   function switchMode(mode) {
     const prev = app.settings.mode;
     setMode(mode, true);
+    if (!matPop.classList.contains('hidden')) renderMatPop();
     app._latheStock = null; app._autoBox = null;
     app.onModeChangedSection();
     // lathe and mill programs are not interchangeable: load an example when switching to/from lathe
@@ -620,6 +706,24 @@
       if (finished || now - lastHmUpdate > 120) { view3d.updateLatheMesh(); lastHmUpdate = now; }
       if (!finished) kick();
       if (finished) { const v = $('#volOut'); if (v) v.textContent = (app.latheSim.volumeRemoved() / 1000).toFixed(2) + ' cm³'; }
+    } else if (app.laserSim) {
+      const finished = app.laserSim.carveTo(r.moves, doneIdx, atEnd ? null : pos, 14);
+      app.needCarve = !finished;
+      const now = performance.now();
+      if (finished || now - lastHmUpdate > 150) { view3d.updateLaserMesh(); lastHmUpdate = now; }
+      if (!finished) kick();
+      if (finished) {
+        const v = $('#partsOut');
+        if (v && app.laserSim.statVersion !== app.laserSim.version) {
+          app.laserSim.statVersion = app.laserSim.version;
+          let thr = 0; const E = app.laserSim.E, lim = app.laserSim.cutLimit;
+          for (let i = 0; i < E.length; i++) if (E[i] >= lim) thr++;
+          const n = app.laserSim.classify().count;
+          v.textContent = thr ? n + ' ชิ้น' : 'ยังไม่ทะลุ';
+          const hint = $('#cutHint');
+          if (hint) hint.textContent = thr ? '' : 'ต้องใช้พลังงาน ≥ ' + lim.toFixed(1) + ' J/mm (เพิ่มกำลัง/รอบ หรือลดความเร็ว)';
+        }
+      }
     } else app.needCarve = false;
     const vis2 = app.settings.view !== '3d', vis3 = app.settings.view !== '2d';
     const drawPos = Object.assign({}, pos, { i: atEnd ? r.moves.length : pos.i });

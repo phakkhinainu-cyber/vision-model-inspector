@@ -92,36 +92,45 @@
         this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
       }, { passive: false });
       c.addEventListener('dblclick', () => this.fit());
-      c.addEventListener('pointerdown', (e) => {
-        c.setPointerCapture(e.pointerId);
-        this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      });
-      const end = (e) => { this.pointers.delete(e.pointerId); this.pinch = null; };
-      c.addEventListener('pointerup', end);
-      c.addEventListener('pointercancel', end);
-      c.addEventListener('pointermove', (e) => {
+      const down = (id, x, y) => { this.pointers.set(id, { x, y }); this.pinch = null; };
+      const up = (id) => { this.pointers.delete(id); this.pinch = null; };
+      const move = (id, x, y) => {
         const r = c.getBoundingClientRect();
-        const sx = e.clientX - r.left, sy = e.clientY - r.top;
-        this.cursor = this.screenToWorld(sx, sy);
+        this.cursor = this.screenToWorld(x - r.left, y - r.top);
         this.app.onCursor2D(this.cursor);
-        const p = this.pointers.get(e.pointerId);
+        const p = this.pointers.get(id);
         if (!p) return;
         if (this.pointers.size === 1) {
-          this.ox += e.clientX - p.x; this.oy += e.clientY - p.y;
-          p.x = e.clientX; p.y = e.clientY;
+          this.ox += x - p.x; this.oy += y - p.y;
+          p.x = x; p.y = y;
           this.invalidate();
         } else if (this.pointers.size === 2) {
-          p.x = e.clientX; p.y = e.clientY;
+          p.x = x; p.y = y;
           const pts = Array.from(this.pointers.values());
           const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
           const cx = (pts[0].x + pts[1].x) / 2 - r.left, cy = (pts[0].y + pts[1].y) / 2 - r.top;
           if (this.pinch) {
             this.ox += cx - this.pinch.cx; this.oy += cy - this.pinch.cy;
-            this.zoomAt(cx, cy, d / this.pinch.d);
+            this.zoomAt(cx, cy, d / Math.max(1, this.pinch.d));
           }
           this.pinch = { d, cx, cy };
         }
-      });
+      };
+      if (window.PointerEvent) {
+        c.addEventListener('pointerdown', (e) => { try { c.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } down(e.pointerId, e.clientX, e.clientY); });
+        c.addEventListener('pointermove', (e) => move(e.pointerId, e.clientX, e.clientY));
+        c.addEventListener('pointerup', (e) => up(e.pointerId));
+        c.addEventListener('pointercancel', (e) => up(e.pointerId));
+      } else {
+        const opt = { passive: false };
+        c.addEventListener('touchstart', (e) => { e.preventDefault(); for (const t of e.changedTouches) down('t' + t.identifier, t.clientX, t.clientY); }, opt);
+        c.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) move('t' + t.identifier, t.clientX, t.clientY); }, opt);
+        const tend = (e) => { for (const t of e.changedTouches) up('t' + t.identifier); };
+        c.addEventListener('touchend', tend); c.addEventListener('touchcancel', tend);
+        c.addEventListener('mousedown', (e) => down('m', e.clientX, e.clientY));
+        window.addEventListener('mousemove', (e) => move('m', e.clientX, e.clientY));
+        window.addEventListener('mouseup', () => up('m'));
+      }
     }
 
     // --- drawing -------------------------------------------------------
@@ -233,6 +242,11 @@
       if (kind === 'l' || kind === 'L') {
         const p = v / 10;
         const done = kind === 'L';
+        if (this.app.laserSim) {
+          ctx.strokeStyle = done ? 'rgba(255,90,50,0.35)' : 'rgba(255,120,80,0.12)';
+          ctx.lineWidth = 1;
+          return;
+        }
         if (this.app.settings.burnPreview) {
           // burn look: dark brown with alpha by power
           ctx.strokeStyle = 'rgba(40,20,5,' + (0.25 + 0.75 * p).toFixed(2) + ')';
@@ -286,7 +300,7 @@
       ctx.fillStyle = this.app.theme.bg2d;
       ctx.fillRect(0, 0, this.w, this.h);
       this.drawGrid(ctx);
-      if (this.app.settings.mode !== 'lathe') this.drawStock(ctx);
+      if (this.app.settings.mode !== 'lathe' && !this.app.laserSim && !this.app.heightmap) this.drawStock(ctx);
       if (this.result && !this.app.settings.partOnly) {
         const b = this.result.stats.cutBounds;
         this.zRange = [b.min[2], b.max[2]];
@@ -306,6 +320,16 @@
       ctx.drawImage(this.base, 0, 0);
       if (this.app.settings.mode === 'lathe') { ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.drawLatheProfile(ctx); ctx.setTransform(1, 0, 0, 1, 0, 0); }
       else if (this.app.heightmap) { ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.drawHeightmap(ctx); ctx.setTransform(1, 0, 0, 1, 0, 0); }
+      else if (this.app.laserSim) {
+        const sim = this.app.laserSim;
+        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        const cv = sim.getCanvas(!!this.app.settings.laserParts);
+        const [x0, y1] = this.worldToScreen(sim.box.min[0], sim.box.min[1] + sim.ny * sim.cell);
+        ctx.imageSmoothingEnabled = this.scale * sim.cell < 2;
+        ctx.drawImage(cv, x0, y1, sim.nx * sim.cell * this.scale, sim.ny * sim.cell * this.scale);
+        ctx.imageSmoothingEnabled = true;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
       if (this.result && pos && !this.app.settings.partOnly) {
         const target = pos.i < 0 ? 0 : pos.i;
         const pctx = this.prog.getContext('2d');
@@ -346,23 +370,25 @@
         this.hmCanvas.width = hm.nx; this.hmCanvas.height = hm.ny;
         this.hmDrawn = -1;
       }
-      if (this.hmDrawn !== hm.version || this.hmRef !== hm) {
-        this.hmDrawn = hm.version; this.hmRef = hm;
+      const mkey = hm.version + '|' + this.app.getMaterial().color;
+      if (this.hmDrawn !== mkey || this.hmRef !== hm) {
+        this.hmDrawn = mkey; this.hmRef = hm;
         const c = this.hmCanvas.getContext('2d');
         const img = c.createImageData(hm.nx, hm.ny);
         const range = Math.max(1e-6, hm.top - hm.bottom);
+        const pm = this.app.getMaterial();
+        const B = pm.rgb.map((v) => v * 255), C = pm.cutRgb.map((v) => v * 255);
         for (let j = 0; j < hm.ny; j++) {
           for (let i = 0; i < hm.nx; i++) {
             const t = (hm.top - hm.h[j * hm.nx + i]) / range; // 0 = untouched
             const o = ((hm.ny - 1 - j) * hm.nx + i) * 4;      // image rows go down, Y goes up
-            if (t < 0.0005) { img.data[o] = 205; img.data[o + 1] = 175; img.data[o + 2] = 130; img.data[o + 3] = 120; continue; }
-            // shallow = light orange, deep = dark blue-violet, through = near black
-            const k = Math.min(1, t);
-            img.data[o] = Math.round(235 - 190 * k);
-            img.data[o + 1] = Math.round(160 - 120 * k);
-            img.data[o + 2] = Math.round(70 + 90 * k);
-            img.data[o + 3] = t >= 0.999 ? 255 : 230;
-            if (t >= 0.999) { img.data[o] = 15; img.data[o + 1] = 15; img.data[o + 2] = 25; }
+            const gx = hm.box.min[0] + (i + 0.5) * hm.cell, gy = hm.box.min[1] + (j + 0.5) * hm.cell;
+            const g = pm.grain ? 1 + Materials.grain(gx, gy) * pm.grain : 1;
+            if (t < 0.0005) { img.data[o] = B[0] * g; img.data[o + 1] = B[1] * g; img.data[o + 2] = B[2] * g; img.data[o + 3] = 255; continue; }
+            // machined: cut colour, darker with depth (depth reads like shading)
+            const sh = (1 - 0.55 * Math.min(1, t)) * g;
+            img.data[o] = C[0] * sh; img.data[o + 1] = C[1] * sh; img.data[o + 2] = C[2] * sh; img.data[o + 3] = 255;
+            if (t >= 0.999) { img.data[o] = 20; img.data[o + 1] = 20; img.data[o + 2] = 26; }
           }
         }
         c.putImageData(img, 0, 0);
@@ -451,8 +477,8 @@
       ctx.lineTo(px(a1), py(pts[pts.length - 1][1]));
       ctx.lineTo(px(a1), py(bot));
       ctx.closePath();
-      ctx.fillStyle = 'rgba(245,158,11,0.85)'; ctx.fill();
-      ctx.strokeStyle = '#b45309'; ctx.stroke();
+      ctx.fillStyle = this.app.getMaterial().cut; ctx.fill();
+      ctx.strokeStyle = this.app.getMaterial().color; ctx.stroke();
       ctx.fillStyle = this.app.settings.theme === 'light' ? '#0f172a' : '#e2e8f0';
       let minZ = top;
       pts.forEach((p) => { minZ = Math.min(minZ, p[1]); });
@@ -478,8 +504,8 @@
         ctx.beginPath();
         ctx.arc(cx, cy, ro * s, 0, Math.PI * 2);
         if (ri > 0) { ctx.moveTo(cx + ri * s, cy); ctx.arc(cx, cy, ri * s, 0, Math.PI * 2, true); }
-        ctx.fillStyle = 'rgba(245,158,11,0.85)'; ctx.fill('evenodd');
-        ctx.strokeStyle = '#b45309'; ctx.stroke();
+        ctx.fillStyle = this.app.getMaterial().cut; ctx.fill('evenodd');
+        ctx.strokeStyle = this.app.getMaterial().color; ctx.stroke();
       }
       ctx.strokeStyle = 'rgba(148,163,184,0.8)';
       ctx.beginPath(); ctx.moveTo(cx - R * s - 6, cy); ctx.lineTo(cx + R * s + 6, cy); ctx.moveTo(cx, cy - R * s - 6); ctx.lineTo(cx, cy + R * s + 6); ctx.stroke();
@@ -504,7 +530,8 @@
         outer.forEach((p, i) => { const sx = this.ox + p[0] * this.scale, sy = this.oy - sgn * p[1] * this.scale; i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
         for (let i = inner.length - 1; i >= 0; i--) { const p = inner[i]; ctx.lineTo(this.ox + p[0] * this.scale, this.oy - sgn * p[1] * this.scale); }
         ctx.closePath();
-        ctx.fillStyle = sgn > 0 ? (light ? 'rgba(100,116,139,0.45)' : 'rgba(148,163,184,0.42)') : (light ? 'rgba(100,116,139,0.25)' : 'rgba(148,163,184,0.22)');
+        const mc = this.app.getMaterial().rgb.map((v) => Math.round(v * 255)).join(',');
+        ctx.fillStyle = 'rgba(' + mc + ',' + (sgn > 0 ? 0.85 : 0.5) + ')';
         ctx.fill();
         ctx.strokeStyle = light ? 'rgba(51,65,85,0.9)' : 'rgba(203,213,225,0.85)';
         ctx.lineWidth = 1;

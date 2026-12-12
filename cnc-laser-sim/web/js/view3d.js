@@ -26,19 +26,39 @@
         this.dist *= Math.exp(e.deltaY * 0.0012);
         this.update();
       }, { passive: false });
-      el.addEventListener('pointerdown', (e) => {
-        el.setPointerCapture(e.pointerId);
-        this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button, shift: e.shiftKey });
+      const down = (id, x, y, btn, shift) => {
+        this.pointers.set(id, { x, y, btn, shift });
+        this.pinch = null;
         if (this.onUserMove) this.onUserMove();
-      });
-      const end = (e) => { this.pointers.delete(e.pointerId); this.pinch = null; };
-      el.addEventListener('pointerup', end);
-      el.addEventListener('pointercancel', end);
-      el.addEventListener('pointermove', (e) => {
-        const p = this.pointers.get(e.pointerId);
+      };
+      const up = (id) => { this.pointers.delete(id); this.pinch = null; };
+      if (window.PointerEvent) {
+        el.addEventListener('pointerdown', (e) => {
+          try { el.setPointerCapture(e.pointerId); } catch (err) { /* some WebViews refuse capture */ }
+          down(e.pointerId, e.clientX, e.clientY, e.button, e.shiftKey);
+        });
+        el.addEventListener('pointermove', (e) => this.moveTo(e.pointerId, e.clientX, e.clientY));
+        el.addEventListener('pointerup', (e) => up(e.pointerId));
+        el.addEventListener('pointercancel', (e) => up(e.pointerId));
+        el.addEventListener('lostpointercapture', (e) => up(e.pointerId));
+      } else {
+        // older Android WebViews without pointer events
+        const opt = { passive: false };
+        el.addEventListener('touchstart', (e) => { e.preventDefault(); for (const t of e.changedTouches) down('t' + t.identifier, t.clientX, t.clientY, 0, false); }, opt);
+        el.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) this.moveTo('t' + t.identifier, t.clientX, t.clientY); }, opt);
+        const tend = (e) => { for (const t of e.changedTouches) up('t' + t.identifier); };
+        el.addEventListener('touchend', tend); el.addEventListener('touchcancel', tend);
+        el.addEventListener('mousedown', (e) => down('m', e.clientX, e.clientY, e.button, e.shiftKey));
+        window.addEventListener('mousemove', (e) => this.moveTo('m', e.clientX, e.clientY));
+        window.addEventListener('mouseup', () => up('m'));
+      }
+    }
+    moveTo(id, cx, cy) {
+      {
+        const p = this.pointers.get(id);
         if (!p) return;
-        const dx = e.clientX - p.x, dy = e.clientY - p.y;
-        p.x = e.clientX; p.y = e.clientY;
+        const dx = cx - p.x, dy = cy - p.y;
+        p.x = cx; p.y = cy;
         if (this.pointers.size === 1) {
           if (p.btn === 2 || p.btn === 1 || p.shift) this.pan(dx, dy);
           else this.rotate(dx, dy);
@@ -53,8 +73,9 @@
           this.pinch = { d, cx, cy };
         }
         this.update();
-      });
+      }
     }
+    zoom(k) { this.dist *= k; this.update(); }
     get dist() { return this.offset.length(); }
     set dist(v) { this.offset.setLength(Math.max(0.5, Math.min(100000, v))); }
     rotate(dx, dy) {
@@ -141,7 +162,24 @@
       this.camera.up.set(0, 0, 1);
       this.orbit = new Orbit(this.camera, this.renderer.domElement, () => { this.needsDraw = true; if (this.app.requestRedraw) this.app.requestRedraw(); });
 
-      this.scene.add(new T.HemisphereLight(0xffffff, 0x334155, 1.1));
+      try {
+        // soft studio-like environment so metal parts reflect light
+        const ec = document.createElement('canvas'); ec.width = 256; ec.height = 128;
+        const g = ec.getContext('2d');
+        const grd = g.createLinearGradient(0, 0, 0, 128);
+        grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.42, '#b9c3d1'); grd.addColorStop(0.5, '#6b7685'); grd.addColorStop(1, '#262c35');
+        g.fillStyle = grd; g.fillRect(0, 0, 256, 128);
+        g.fillStyle = 'rgba(255,255,255,0.95)'; g.fillRect(30, 14, 60, 24); g.fillRect(150, 20, 46, 18); g.fillRect(205, 30, 30, 12);
+        const etex = new T.CanvasTexture(ec);
+        etex.mapping = T.EquirectangularReflectionMapping;
+        etex.colorSpace = T.SRGBColorSpace;
+        const pm = new T.PMREMGenerator(this.renderer);
+        this.scene.environment = pm.fromEquirectangular(etex).texture;
+        etex.dispose(); pm.dispose();
+      } catch (e) { /* fall back to plain lights */ }
+      this.renderer.toneMapping = T.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.05;
+      this.scene.add(new T.HemisphereLight(0xffffff, 0x334155, 0.55));
       const dl = new T.DirectionalLight(0xffffff, 1.4);
       dl.position.set(1, -1.5, 2);
       this.scene.add(dl);
@@ -239,7 +277,7 @@
       if (!this.ok) return;
       this.clearGroup(this.stockGroup);
       this.hmMesh = null;
-      this.latheGroup = null; this.chuck = null;
+      this.latheGroup = null; this.chuck = null; this.laserTex = null; this.laserGroup = null;
       const s = this.app.settings;
       const box = this.app.getStockBox();
       const w = box.max[0] - box.min[0], h = box.max[1] - box.min[1], d = Math.max(0.1, box.max[2] - box.min[2]);
@@ -248,17 +286,19 @@
         this.buildHeightmapMesh();
         return;
       }
+      if (s.mode === 'laser' && this.app.laserSim && s.simulate) { this.buildLaserSheet(); return; }
       if (!s.showStock) return;
       const laser = s.mode === 'laser';
+      const pm = this.app.getMaterial();
       const geo = new T.BoxGeometry(w, h, d);
       const mat = new T.MeshStandardMaterial({
-        color: laser ? (s.burnPreview ? 0xd6b48a : 0x94a3b8) : 0xc7a77a,
-        transparent: true, opacity: laser ? 0.85 : 0.35, roughness: 0.8, depthWrite: !(!laser), side: T.FrontSide
+        color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough,
+        transparent: true, opacity: laser ? 0.9 : 0.4, depthWrite: !(!laser), side: T.FrontSide
       });
       const mesh = new T.Mesh(geo, mat);
       mesh.position.set(box.min[0] + w / 2, box.min[1] + h / 2, box.min[2] + d / 2);
       this.stockGroup.add(mesh);
-      const edges = new T.LineSegments(new T.EdgesGeometry(geo), new T.LineBasicMaterial({ color: 0x8b6b45, transparent: true, opacity: 0.8 }));
+      const edges = new T.LineSegments(new T.EdgesGeometry(geo), new T.LineBasicMaterial({ color: new T.Color(pm.color).multiplyScalar(0.6), transparent: true, opacity: 0.8 }));
       edges.position.copy(mesh.position);
       edges.userData.noCap = true;
       this.stockGroup.add(edges);
@@ -317,7 +357,9 @@
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
       geo.setAttribute('color', new T.BufferAttribute(col, 3));
       geo.setIndex(idx);
-      const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: T.FrontSide, flatShading: false });
+      const pmat = this.app.getMaterial();
+      const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: pmat.rough, metalness: pmat.metal, side: T.FrontSide, flatShading: false,
+        transparent: pmat.opacity < 1, opacity: pmat.opacity });
       this.hmMesh = new T.Mesh(geo, mat);
       this.stockGroup.add(this.hmMesh);
       this.hmVersion = -1;
@@ -334,26 +376,41 @@
       const pos = geo.attributes.position.array, col = geo.attributes.color.array;
       const n = hm.nx * hm.ny;
       const range = Math.max(0.001, hm.top - hm.bottom);
-      const mat = this.app.settings.material;
-      const base = mat === 'aluminum' ? [0.78, 0.8, 0.84] : mat === 'acrylic' ? [0.55, 0.75, 0.95] : mat === 'foam' ? [0.95, 0.85, 0.45] : [0.85, 0.68, 0.45];
-      const cut = mat === 'aluminum' ? [0.55, 0.6, 0.7] : mat === 'acrylic' ? [0.3, 0.5, 0.85] : mat === 'foam' ? [0.85, 0.55, 0.2] : [0.62, 0.42, 0.22];
+      const pm = this.app.getMaterial();
+      const base = pm.rgb, cut = pm.cutRgb;
+      // vertex colours are linear in three.js: convert the sRGB material colours
+      const lin = (c) => c.map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+      const B = lin(base), C = lin(cut);
+      if (!this.hmGrain || this.hmGrain.length !== n || this.hmGrainKey !== pm.key + pm.grain) {
+        this.hmGrain = new Float32Array(n);
+        this.hmGrainKey = pm.key + pm.grain;
+        if (pm.grain) for (let i = 0; i < n; i++) this.hmGrain[i] = Materials.grain(pos[i * 3], pos[i * 3 + 1]) * pm.grain;
+      }
+      // light 3x3 smoothing of the displayed surface hides the grid stair-steps on curved walls
+      const H = hm.h, nx = hm.nx, ny = hm.ny;
       for (let i = 0; i < n; i++) {
-        const z = hm.h[i];
-        pos[i * 3 + 2] = z;
+        const z = H[i];
+        const ix = i % nx, iy = (i - ix) / nx;
+        let zd = z;
+        if (ix > 0 && iy > 0 && ix < nx - 1 && iy < ny - 1) {
+          zd = (4 * z + 2 * (H[i - 1] + H[i + 1] + H[i - nx] + H[i + nx]) + H[i - nx - 1] + H[i - nx + 1] + H[i + nx - 1] + H[i + nx + 1]) / 16;
+        }
+        pos[i * 3 + 2] = zd;
         const t = (hm.top - z) / range;
-        const k = t > 0.0005 ? 0.35 + 0.65 * t : 0;
-        col[i * 3] = base[0] + (cut[0] - base[0]) * k;
-        col[i * 3 + 1] = base[1] + (cut[1] - base[1]) * k;
-        col[i * 3 + 2] = base[2] + (cut[2] - base[2]) * k;
-        if (z <= hm.bottom + 1e-4) { col[i * 3] *= 0.4; col[i * 3 + 1] *= 0.4; col[i * 3 + 2] *= 0.4; }
+        const g = 1 + this.hmGrain[i];
+        if (t < 0.0005) { col[i * 3] = B[0] * g; col[i * 3 + 1] = B[1] * g; col[i * 3 + 2] = B[2] * g; continue; }
+        // machined surface: cut colour, slightly darker deeper down (less light reaches it)
+        const shade = (1 - 0.3 * t) * (1 + this.hmGrain[i] * 0.5);
+        col[i * 3] = C[0] * shade; col[i * 3 + 1] = C[1] * shade; col[i * 3 + 2] = C[2] * shade;
+        if (z <= hm.bottom + 1e-4) { col[i * 3] *= 0.25; col[i * 3 + 1] *= 0.25; col[i * 3 + 2] *= 0.25; }
       }
       const wb = n;
       for (let w = 0; w < this.wallMap.length; w++) {
         const vt = wb + w * 2;
         pos[vt * 3 + 2] = hm.h[this.wallMap[w]];
-        const c = base;
-        col[vt * 3] = c[0] * 0.85; col[vt * 3 + 1] = c[1] * 0.85; col[vt * 3 + 2] = c[2] * 0.85;
-        col[vt * 3 + 3] = c[0] * 0.7; col[vt * 3 + 4] = c[1] * 0.7; col[vt * 3 + 5] = c[2] * 0.7;
+        const c = B;
+        col[vt * 3] = c[0] * 0.92; col[vt * 3 + 1] = c[1] * 0.92; col[vt * 3 + 2] = c[2] * 0.92;
+        col[vt * 3 + 3] = c[0] * 0.8; col[vt * 3 + 4] = c[1] * 0.8; col[vt * 3 + 5] = c[2] * 0.8;
       }
       geo.attributes.position.needsUpdate = true;
       geo.attributes.color.needsUpdate = true;
@@ -365,6 +422,7 @@
     buildTool(latheTool) {
       if (!this.ok) return;
       this.clearGroup(this.tool);
+      this.cutter = null;
       const s = this.app.settings;
       if (s.mode === 'lathe') { this.buildLatheTool(latheTool || { type: 'turn' }); return; }
       if (s.mode === 'laser') {
@@ -378,35 +436,10 @@
         this.glow = new T.Mesh(new T.SphereGeometry(1.2, 16, 12), new T.MeshBasicMaterial({ color: 0xffd0a0, transparent: true, opacity: 0.9 }));
         this.tool.add(head, nozzle, this.beam, this.glow);
       } else {
-        const r = Math.max(0.1, s.toolDia / 2);
-        const flute = Math.max(r * 6, 6);
-        let tip;
-        const mat = new T.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.25 });
-        if (s.toolType === 'ball') {
-          tip = new T.Group();
-          const sph = new T.Mesh(new T.SphereGeometry(r, 20, 12), mat);
-          sph.position.z = r;
-          const cyl = new T.Mesh(new T.CylinderGeometry(r, r, flute - r, 20), mat);
-          cyl.rotation.x = Math.PI / 2; cyl.position.z = r + (flute - r) / 2;
-          tip.add(sph, cyl);
-        } else if (s.toolType === 'vbit') {
-          tip = new T.Group();
-          const hgt = r / Math.tan((s.vAngle || 90) * Math.PI / 360);
-          const cone = new T.Mesh(new T.ConeGeometry(r, hgt, 24), mat);
-          cone.rotation.x = -Math.PI / 2; cone.position.z = hgt / 2;
-          const cyl = new T.Mesh(new T.CylinderGeometry(r, r, flute, 20), mat);
-          cyl.rotation.x = Math.PI / 2; cyl.position.z = hgt + flute / 2;
-          tip.add(cone, cyl);
-        } else {
-          tip = new T.Mesh(new T.CylinderGeometry(r, r, flute, 24), mat);
-          tip.rotation.x = Math.PI / 2; tip.position.z = flute / 2;
-        }
-        const shank = new T.Mesh(new T.CylinderGeometry(Math.max(r, 1.5), Math.max(r, 1.5), flute * 1.2, 20), new T.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.8, roughness: 0.35 }));
-        shank.rotation.x = Math.PI / 2; shank.position.z = flute * 1.6 + (s.toolType === 'vbit' ? r : 0);
-        const holder = new T.Mesh(new T.CylinderGeometry(Math.max(r * 2.5, 6), Math.max(r * 1.8, 4), flute, 24), new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.4 }));
-        holder.rotation.x = Math.PI / 2; holder.position.z = flute * 2.7 + (s.toolType === 'vbit' ? r : 0);
-        this.tool.add(tip, shank, holder);
+        this.buildEndMill(s);
         this.beam = this.glow = null;
+        this.needsDraw = true;
+        return;
       }
       this.needsDraw = true;
     }
@@ -454,8 +487,9 @@
       const pa = new T.BufferAttribute(pos, 3), ca = new T.BufferAttribute(col, 3);
       const g1 = new T.BufferGeometry(); g1.setAttribute('position', pa); g1.setAttribute('color', ca);
       const g2 = new T.BufferGeometry(); g2.setAttribute('position', pa); g2.setAttribute('color', ca);
-      this.ghost = new T.LineSegments(g1, new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.22, depthWrite: false }));
-      this.done = new T.LineSegments(g2, new T.LineBasicMaterial({ vertexColors: true }));
+      const simOn = !!(this.app.heightmap || this.app.latheSim || this.app.laserSim);
+      this.ghost = new T.LineSegments(g1, new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: simOn ? 0.12 : 0.22, depthWrite: false }));
+      this.done = new T.LineSegments(g2, new T.LineBasicMaterial({ vertexColors: true, transparent: simOn, opacity: simOn ? 0.35 : 1, depthWrite: !simOn }));
       this.ghost.frustumCulled = this.done.frustumCulled = false;
       this.pathGroup.add(this.ghost, this.done);
       this.pathGroup.visible = this.showPath && !this.partOnly;
@@ -520,7 +554,15 @@
             this.lastSpin = now;
             if (m.spindle !== 5 && this.app.playing) this.chuck.rotation.x += dt * Math.min(m.rpm || 0, 150) / 60 * Math.PI * 2 * (m.spindle === 4 ? 1 : -1);
           }
-        } else this.tool.position.set(pos.x, pos.y, pos.z);
+        } else {
+          this.tool.position.set(pos.x, pos.y, pos.z);
+          if (this.cutter) {
+            const now = performance.now();
+            const dt = this.lastSpin ? Math.min(0.1, (now - this.lastSpin) / 1000) : 0;
+            this.lastSpin = now;
+            if (m.spindle !== 5 && this.app.playing) this.cutter.rotation.z += dt * 9 * (m.spindle === 4 ? 1 : -1);
+          }
+        }
         if (this.beam) {
           const on = m.laser && pos.f < 1;
           this.beam.visible = on; this.glow.visible = on;
@@ -535,13 +577,52 @@
         this.curLine.visible = false;
       }
       this.updateHeightmapMesh();
+      this.updateLaserMesh();
       this.needsDraw = true;
     }
 
     latheMaterial() {
-      const m = this.app.settings.material;
-      const col = m === 'wood' ? 0xc7a77a : m === 'acrylic' ? 0x93c5fd : m === 'foam' ? 0xd4a94a : 0xb8c2cc;
-      return new T.MeshStandardMaterial({ color: col, metalness: m === 'aluminum' ? 0.55 : 0.15, roughness: m === 'aluminum' ? 0.35 : 0.7, side: T.FrontSide, flatShading: true });
+      const pm = this.app.getMaterial();
+      return new T.MeshStandardMaterial({ color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough, side: T.FrontSide, flatShading: true,
+        transparent: pm.opacity < 1, opacity: pm.opacity });
+    }
+
+    // laser sheet: stacked textured layers so cut-outs look like real holes in a solid sheet
+    buildLaserSheet() {
+      const sim = this.app.laserSim;
+      const pm = this.app.getMaterial();
+      const w = sim.nx * sim.cell, h = sim.ny * sim.cell;
+      const thick = Math.max(0.1, sim.box.max[2] - sim.box.min[2]);
+      const cv = sim.getCanvas(!!this.app.settings.laserParts);
+      this.laserTex = new T.CanvasTexture(cv);
+      this.laserTex.colorSpace = T.SRGBColorSpace;
+      this.laserTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+      this.laserPaint = sim.paintCount;
+      const clear = pm.opacity < 1;
+      const layers = clear ? 2 : Math.max(3, Math.min(9, Math.round(thick / 0.35) + 1));
+      this.laserGroup = new T.Group();
+      for (let k = 0; k < layers; k++) {
+        const f = k / (layers - 1);
+        const tint = k === 0 ? 1 : k === layers - 1 ? 0.78 : 0.5; // inner layers read as darker kerf walls
+        const m = new T.MeshStandardMaterial({
+          map: this.laserTex, color: new T.Color(tint, tint, tint), roughness: pm.rough, metalness: 0,
+          alphaTest: clear ? 0.02 : 0.5, transparent: clear, side: T.DoubleSide, depthWrite: !clear
+        });
+        const mesh = new T.Mesh(new T.PlaneGeometry(w, h), m);
+        mesh.position.set(sim.box.min[0] + w / 2, sim.box.min[1] + h / 2, sim.box.max[2] - f * thick);
+        mesh.userData.noCap = true;
+        this.laserGroup.add(mesh);
+      }
+      this.stockGroup.add(this.laserGroup);
+      this.applySection();
+      this.needsDraw = true;
+    }
+
+    updateLaserMesh() {
+      const sim = this.app.laserSim;
+      if (!this.ok || !sim || !this.laserTex) return;
+      sim.getCanvas(!!this.app.settings.laserParts);
+      if (this.laserPaint !== sim.paintCount) { this.laserPaint = sim.paintCount; this.laserTex.needsUpdate = true; this.needsDraw = true; }
     }
 
     buildLathe() {
@@ -601,6 +682,75 @@
       this.latheGroup.add(mesh);
       this.applySection();
       this.needsDraw = true;
+    }
+
+    // carbide cutter with helical flutes, shank and a compact ER collet nut
+    buildEndMill(s) {
+      const r = Math.max(0.05, s.toolDia / 2);
+      const D = 2 * r;
+      const type = s.toolType || 'flat';
+      const fluteLen = Math.max(3, Math.min(3 * D, 25));
+      const flutes = D >= 8 && type === 'flat' ? 3 : 2;
+      const tipH = type === 'ball' ? r : type === 'vbit' ? r / Math.tan((s.vAngle || 90) * Math.PI / 360) : 0;
+      const bodyLen = Math.max(fluteLen, tipH + D);
+      const twist = Math.tan(30 * Math.PI / 180) / r; // 30 degree helix
+      const na = 56, nz = Math.max(24, Math.round(bodyLen / Math.max(0.15, r * 0.15)));
+      const posA = [], idx = [];
+      const envelope = (z) => {
+        if (type === 'ball' && z < r) return Math.sqrt(Math.max(0, r * r - (r - z) * (r - z)));
+        if (type === 'vbit' && z < tipH) return r * z / tipH;
+        return r;
+      };
+      for (let k = 0; k <= nz; k++) {
+        const z = bodyLen * k / nz;
+        const re = envelope(z);
+        for (let a = 0; a <= na; a++) {
+          const th = (a / na) * Math.PI * 2;
+          let u = (th * flutes + z * twist * flutes) / (Math.PI * 2);
+          u -= Math.floor(u);
+          const gully = Math.pow(0.5 - 0.5 * Math.cos(u * Math.PI * 2), 2.2); // deep flute between sharp lands
+          const rad = re * (1 - 0.34 * gully);
+          posA.push(rad * Math.cos(th), rad * Math.sin(th), z);
+        }
+      }
+      for (let k = 0; k < nz; k++) for (let a = 0; a < na; a++) {
+        const p = k * (na + 1) + a, q = p + 1, p2 = p + na + 1, q2 = p2 + 1;
+        idx.push(p, q, p2, q, q2, p2);
+      }
+      if (type === 'flat') { // flat end face
+        const c = posA.length / 3;
+        posA.push(0, 0, 0);
+        for (let a = 0; a < na; a++) idx.push(c, a + 1, a);
+      }
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(posA, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const carbide = new T.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.95, roughness: 0.22 });
+      const shankMat = new T.MeshStandardMaterial({ color: 0xaeb5bf, metalness: 0.9, roughness: 0.3 });
+      const nutMat = new T.MeshStandardMaterial({ color: 0x9aa1ab, metalness: 0.9, roughness: 0.25 });
+      const cutter = new T.Group();
+      cutter.add(new T.Mesh(g, carbide));
+      // shank (3 mm minimum), with a short neck to the flutes
+      const rs = Math.max(r, 1.5);
+      const shankLen = Math.max(8, Math.min(2 * D, 20));
+      const neck = new T.Mesh(new T.CylinderGeometry(rs, r * 0.98, Math.max(0.5, Math.abs(rs - r) * 1.5), 32), shankMat);
+      neck.rotation.x = Math.PI / 2; neck.position.z = bodyLen + Math.max(0.5, Math.abs(rs - r) * 1.5) / 2;
+      const neckH = Math.max(0.5, Math.abs(rs - r) * 1.5);
+      const shank = new T.Mesh(new T.CylinderGeometry(rs, rs, shankLen, 32), shankMat);
+      shank.rotation.x = Math.PI / 2; shank.position.z = bodyLen + neckH + shankLen / 2;
+      cutter.add(neck, shank);
+      // ER collet nut: knurled ring + chamfer, sized to the shank
+      const nutR = Math.max(rs + 4, Math.min(rs * 2.6, 14));
+      const nutH = Math.max(6, nutR * 0.7);
+      const zNut = bodyLen + neckH + shankLen * 0.65;
+      const nut = new T.Mesh(new T.CylinderGeometry(nutR, nutR * 0.82, nutH, 40), nutMat);
+      nut.rotation.x = Math.PI / 2; nut.position.z = zNut + nutH / 2;
+      const holder = new T.Mesh(new T.CylinderGeometry(nutR * 1.05, nutR * 1.05, nutH * 1.2, 40), new T.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.7, roughness: 0.35 }));
+      holder.rotation.x = Math.PI / 2; holder.position.z = zNut + nutH + nutH * 0.6;
+      cutter.add(nut, holder);
+      this.cutter = cutter;
+      this.tool.add(cutter);
     }
 
     buildLatheTool(tt) {
@@ -697,6 +847,7 @@
             o.add(cap);
           }
           cap.visible = !!planes;
+          cap.material.color.set(o.userData.capColor || this.app.getMaterial().cut);
           setMat(cap.material, true);
         }
       }
