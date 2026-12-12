@@ -1,10 +1,10 @@
 /* Offline cache: everything the app needs is stored on first visit. */
-const CACHE = 'cnclaser-v1.5.6';
+const CACHE = 'cnclaser-v1.5.7';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/three.min.js', './js/gcode.js', './js/heightmap.js', './js/lathe.js', './js/materials.js', './js/laser-sim.js', './js/view2d.js',
   './js/view3d.js', './js/generator.js', './js/app.js',
-  './icons/icon-192.png', './icons/icon-512.png'
+  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

@@ -12,25 +12,52 @@
 <meta name="claude:search" content="A G-code simulator for CNC milling, CNC lathe turning and laser cutting, with 2D and 3D views of the toolpath and a simulated workpiece. Load or write G-code, play it back, rotate, zoom and section the part, and see machined, turned or laser-burned material. Named G-code Sim 3D; also known as a CNC toolpath viewer, NC code checker, lathe simulator or laser cut preview.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<script>
+/* Runs first and is written in old-browser syntax: small polyfills, and if this browser or
+   Android WebView is too old (or the app fails to start) a clear message instead of a blank page. */
+(function () {
+  if (!String.prototype.padStart) String.prototype.padStart = function (n, c) { var s = String(this); c = c === undefined ? ' ' : String(c); while (c && s.length < n) s = c + s; return s; };
+  if (!Array.prototype.flat) Object.defineProperty(Array.prototype, 'flat', { configurable: true, writable: true, value: function () { var o = []; for (var i = 0; i < this.length; i++) { if (Array.isArray(this[i])) o.push.apply(o, this[i]); else o.push(this[i]); } return o; } });
+  var modern = true;
+  try { new Function('class A{} let f=(a=1)=>a; const {b}={b:1}; for (const x of [1]) {} return `${f()}`+new Map().size+Promise.resolve'); } catch (e) { modern = false; }
+  var errors = [];
+  window.addEventListener('error', function (e) { if (errors.length < 3) errors.push((e && e.message) || 'script error'); });
+  function show(title, detail) {
+    var box = document.createElement('div');
+    box.setAttribute('style', 'position:fixed;inset:0;top:0;left:0;right:0;bottom:0;z-index:99999;background:#0b1220;color:#e2e8f0;font:16px/1.6 system-ui,sans-serif;padding:28px;overflow:auto');
+    box.innerHTML = '<h2 style="color:#fbbf24;margin:0 0 12px">' + title + '</h2>' +
+      '<p>G-code Sim 3D ต้องใช้ Chrome / Android System WebView รุ่น 51 ขึ้นไป หรือ Safari บน iPad/iPhone iOS 11 ขึ้นไป</p>' +
+      '<p><b>วิธีแก้บน Android:</b> เปิด Play Store ค้นหา “Android System WebView” และ “Chrome” แล้วกดอัปเดต (หรือเปิดใช้งาน) จากนั้นปิดแล้วเปิดแอปใหม่</p>' +
+      '<p><b>หรือ:</b> เปิดไฟล์ G-code-Sim-3D.html ด้วย Chrome / Firefox / Edge (อย่าเปิดด้วยตัวดูไฟล์ของโปรแกรมจัดการไฟล์)</p>' +
+      (detail ? '<p style="color:#94a3b8;font-size:13px">รายละเอียด: ' + String(detail).replace(/</g, '&lt;') + '<br>' + navigator.userAgent.replace(/</g, '&lt;') + '</p>' : '');
+    document.body.appendChild(box);
+  }
+  if (!modern) { document.addEventListener('DOMContentLoaded', function () { show('เบราว์เซอร์/WebView ของเครื่องนี้เก่าเกินไป', 'ไม่รองรับ JavaScript ES2015'); }); return; }
+  window.addEventListener('load', function () {
+    setTimeout(function () { if (!(window.SimApp && window.SimApp.started)) show('เปิดโปรแกรมไม่สำเร็จ', errors.join(' | ') || 'โปรแกรมไม่เริ่มทำงาน'); }, 1500);
+  });
+})();
+</script>
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="i-cnc" viewBox="0 0 24 24"><path d="M9.5 2.5h5v6h-5z"/><path d="M9.5 8.5h5v8L12 19.5l-2.5-3z"/><path d="M9.5 11.2l5-1.6M9.5 14.2l5-1.6M9.5 17l4-1.3"/><path d="M3 22h18"/></symbol><symbol id="i-laser" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="7" rx="1.5"/><path d="M9.5 9.5h5L13 12.5h-2z"/><path d="M12 12.5v5"/><path d="M7.5 19.5l2.2-.6M16.5 19.5l-2.2-.6M12 17.5v0"/><circle cx="12" cy="19.6" r="1.3" fill="currentColor" stroke="none"/><path d="M3 22h18"/></symbol><symbol id="i-lathe" viewBox="0 0 24 24"><rect x="2.5" y="4" width="5" height="16" rx="1"/><path d="M7.5 8.5H15V10h4.5v4H15v1.5H7.5"/><path d="M14.5 21.5l2.5-4.5 2.5 4.5z"/></symbol><symbol id="i-new" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></symbol><symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M4.5 3h11.4L20 7.1v12.4a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3 19.5v-15A1.5 1.5 0 0 1 4.5 3z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/></symbol><symbol id="i-examples" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></symbol><symbol id="i-gen" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-install" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol><symbol id="i-color" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.9 1.8-1.9 0-.5-.2-.9-.5-1.3s-.5-.8-.5-1.3c0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="10" cy="7.3" r="1.3" fill="currentColor" stroke="none"/><circle cx="14.6" cy="7.3" r="1.3" fill="currentColor" stroke="none"/><circle cx="17.2" cy="10.8" r="1.3" fill="currentColor" stroke="none"/></symbol><symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z"/><path d="M4 7.4l8 4.6 8-4.6M12 12v9.2"/></symbol><symbol id="i-section" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.2 7.6L20 17M8.2 16.4L20 7"/></symbol><symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 7.5h3L8.5 5h7L17 7.5h3a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol><symbol id="i-rotcw" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></symbol><symbol id="i-rotccw" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/></symbol><symbol id="i-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-28 12 12)"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6.5 9.3V20h11V9.3"/></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-start" viewBox="0 0 24 24"><path d="M4 5v14"/><path d="M12.5 5.5v13L5 12zM20.5 5.5v13L13 12z" fill="currentColor"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M17 5.5v13L7 12z" fill="currentColor"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.8v14.4L19 12z" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></symbol><symbol id="i-step" viewBox="0 0 24 24"><path d="M5 5.5v13L15 12z" fill="currentColor"/><path d="M19 5v14"/></symbol><symbol id="i-end" viewBox="0 0 24 24"><path d="M3.5 5.5v13L11 12zM11.5 5.5v13L19 12z" fill="currentColor"/><path d="M20 5v14"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 21h18M6.5 17v-6M11.5 17V5M16.5 17V9"/></symbol></svg>
 <header class="top">
   <div class="brand"><img src="icons/icon-192.png" alt=""><span><em>G-code <b>Sim 3D</b></em><small>กัด · กลึง · เลเซอร์</small></span></div>
   <div class="seg" id="modeSeg" role="tablist" aria-label="โหมดเครื่อง">
-    <button data-mode="cnc" class="on" title="เครื่องกัด CNC">⚙️ CNC</button>
-    <button data-mode="laser" title="เครื่องตัด/แกะเลเซอร์">🔥 เลเซอร์</button>
-    <button data-mode="lathe" title="เครื่องกลึง CNC">🔩 กลึง</button>
+    <button data-mode="cnc" class="on" title="เครื่องกัด CNC"><svg class="ic" aria-hidden="true"><use href="#i-cnc" xlink:href="#i-cnc"/></svg> CNC</button>
+    <button data-mode="laser" title="เครื่องตัด/แกะเลเซอร์"><svg class="ic" aria-hidden="true"><use href="#i-laser" xlink:href="#i-laser"/></svg> เลเซอร์</button>
+    <button data-mode="lathe" title="เครื่องกลึง CNC"><svg class="ic" aria-hidden="true"><use href="#i-lathe" xlink:href="#i-lathe"/></svg> กลึง</button>
   </div>
   <nav class="actions">
-    <button id="btnNew" title="ไฟล์ใหม่">📄<span>ใหม่</span></button>
-    <button id="btnOpen" title="เปิดไฟล์ G-code หรือ SVG">📂<span>เปิด</span></button>
-    <button id="btnSave" title="บันทึก G-code">💾<span>บันทึก</span></button>
-    <button id="btnExamples" title="ตัวอย่าง">📚<span>ตัวอย่าง</span></button>
-    <button id="btnGen" title="สร้าง G-code จากรูปร่าง / SVG">✏️<span>สร้างโค้ด</span></button>
-    <button id="btnSettings" title="ตั้งค่า">🛠️<span>ตั้งค่า</span></button>
-    <button id="btnInstall" class="hidden" title="ติดตั้งเป็นแอป">⬇️<span>ติดตั้ง</span></button>
+    <button id="btnNew" title="ไฟล์ใหม่"><svg class="ic" aria-hidden="true"><use href="#i-new" xlink:href="#i-new"/></svg><span>ใหม่</span></button>
+    <button id="btnOpen" title="เปิดไฟล์ G-code หรือ SVG"><svg class="ic" aria-hidden="true"><use href="#i-open" xlink:href="#i-open"/></svg><span>เปิด</span></button>
+    <button id="btnSave" title="บันทึก G-code"><svg class="ic" aria-hidden="true"><use href="#i-save" xlink:href="#i-save"/></svg><span>บันทึก</span></button>
+    <button id="btnExamples" title="ตัวอย่าง"><svg class="ic" aria-hidden="true"><use href="#i-examples" xlink:href="#i-examples"/></svg><span>ตัวอย่าง</span></button>
+    <button id="btnGen" title="สร้าง G-code จากรูปร่าง / SVG"><svg class="ic" aria-hidden="true"><use href="#i-gen" xlink:href="#i-gen"/></svg><span>สร้างโค้ด</span></button>
+    <button id="btnSettings" title="ตั้งค่า"><svg class="ic" aria-hidden="true"><use href="#i-settings" xlink:href="#i-settings"/></svg><span>ตั้งค่า</span></button>
+    <button id="btnInstall" class="hidden" title="ติดตั้งเป็นแอป"><svg class="ic" aria-hidden="true"><use href="#i-install" xlink:href="#i-install"/></svg><span>ติดตั้ง</span></button>
   </nav>
   <input type="file" id="fileInput" accept=".nc,.gcode,.gc,.ngc,.tap,.cnc,.txt,.nc1,.ncc,.svg" hidden>
 </header>
@@ -69,45 +96,45 @@
         <label class="sim-opt" title="จำลองการตัดเนื้อวัสดุ"><input type="checkbox" id="optSim" checked> จำลองเนื้อวัสดุ</label>
         <label class="notlathe" title="เมื่อตัดเสร็จ ชิ้นที่ตัดขาด (เลเซอร์หรือดอกเอ็นมิลกัดทะลุรอบรูป) จะหลุดออกจากแผ่น">ชิ้นที่ตัดขาด <select id="optSep"><option value="lift">หลุดออกจากแผ่น</option><option value="only">เฉพาะชิ้นงาน</option><option value="inplace">อยู่ในแผ่น</option></select></label>
       </div>
-      <button class="tgl" id="btnColor" title="เปลี่ยนวัสดุและสีของชิ้นงาน">🎨 สี/วัสดุ</button>
-      <button class="tgl" id="btnPartOnly" title="ซ่อนเส้นทางและทูล ดูเฉพาะชิ้นงาน (ทั้ง 2D และ 3D)">🧱 เฉพาะชิ้นงาน</button>
-      <button class="tgl" id="btnSection" title="ผ่าชิ้นงานด้วยระนาบ X / Y / Z">✂️ ผ่าชิ้นงาน</button>
+      <button class="tgl" id="btnColor" title="เปลี่ยนวัสดุและสีของชิ้นงาน"><svg class="ic" aria-hidden="true"><use href="#i-color" xlink:href="#i-color"/></svg> สี/วัสดุ</button>
+      <button class="tgl" id="btnPartOnly" title="ซ่อนเส้นทางและทูล ดูเฉพาะชิ้นงาน (ทั้ง 2D และ 3D)"><svg class="ic" aria-hidden="true"><use href="#i-cube" xlink:href="#i-cube"/></svg> เฉพาะชิ้นงาน</button>
+      <button class="tgl" id="btnSection" title="ผ่าชิ้นงานด้วยระนาบ X / Y / Z"><svg class="ic" aria-hidden="true"><use href="#i-section" xlink:href="#i-section"/></svg> ผ่าชิ้นงาน</button>
       <div class="seg small v3only" id="camSeg">
         <button data-cam="iso" title="มุมเอียง">ISO</button>
         <button data-cam="top" title="มองจากบน">บน</button>
         <button data-cam="front" title="มองจากหน้า">หน้า</button>
         <button data-cam="right" title="มองจากขวา">ขวา</button>
       </div>
-      <button class="icon" id="btnFit" title="ซูมพอดี">⤢</button>
-      <button class="icon" id="btnShot" title="บันทึกภาพ PNG">📷</button>
+      <button class="icon" id="btnFit" title="ซูมพอดี"><svg class="ic" aria-hidden="true"><use href="#i-fit" xlink:href="#i-fit"/></svg></button>
+      <button class="icon" id="btnShot" title="บันทึกภาพ PNG"><svg class="ic" aria-hidden="true"><use href="#i-camera" xlink:href="#i-camera"/></svg></button>
     </div>
     <div class="views" id="views" data-view="3d">
       <div class="v2d"><canvas id="c2d"></canvas><div class="cursorpos" id="cursorPos"></div></div>
       <div class="v3d" id="v3d">
         <div class="v3tools">
-          <button class="tgl" id="btnAutoRot" title="หมุนดูชิ้นงานอัตโนมัติ (ใช้ได้ระหว่างเล่นจำลอง)">🔄<span>หมุนอัตโนมัติ</span></button>
-          <button class="tgl" id="btnOrbitMode" title="สลับวิธีหมุนด้วยการลาก: อิสระทุกทิศ / รอบแกนตั้ง">🧭<span>หมุนอิสระ</span></button>
+          <button class="tgl" id="btnAutoRot" title="หมุนดูชิ้นงานอัตโนมัติ (ใช้ได้ระหว่างเล่นจำลอง)"><svg class="ic" aria-hidden="true"><use href="#i-rotcw" xlink:href="#i-rotcw"/></svg><span>หมุนอัตโนมัติ</span></button>
+          <button class="tgl" id="btnOrbitMode" title="สลับวิธีหมุนด้วยการลาก: อิสระทุกทิศ / รอบแกนตั้ง"><svg class="ic" aria-hidden="true"><use href="#i-orbit" xlink:href="#i-orbit"/></svg><span>หมุนอิสระ</span></button>
           <div class="rotpad" title="หมุนมุมมองทีละ 15° (กดค้างเพื่อหมุนต่อเนื่อง) หรือลากบนภาพ 3D เพื่อหมุน">
-            <button type="button" data-rot="up" aria-label="หมุนขึ้น">▲</button>
-            <button type="button" data-rot="left" aria-label="หมุนซ้าย">⟲</button>
-            <button type="button" data-rot="right" aria-label="หมุนขวา">⟳</button>
-            <button type="button" data-rot="down" aria-label="หมุนลง">▼</button>
-            <button type="button" data-act="fit" aria-label="พอดีจอ">⌂</button>
-            <button type="button" data-zoom="out" aria-label="ซูมออก">－</button>
-            <button type="button" data-zoom="in" aria-label="ซูมเข้า">＋</button>
+            <button type="button" data-rot="up" aria-label="หมุนขึ้น"><svg class="ic" aria-hidden="true"><use href="#i-up" xlink:href="#i-up"/></svg></button>
+            <button type="button" data-rot="left" aria-label="หมุนซ้าย"><svg class="ic" aria-hidden="true"><use href="#i-rotccw" xlink:href="#i-rotccw"/></svg></button>
+            <button type="button" data-rot="right" aria-label="หมุนขวา"><svg class="ic" aria-hidden="true"><use href="#i-rotcw" xlink:href="#i-rotcw"/></svg></button>
+            <button type="button" data-rot="down" aria-label="หมุนลง"><svg class="ic" aria-hidden="true"><use href="#i-down" xlink:href="#i-down"/></svg></button>
+            <button type="button" data-act="fit" aria-label="พอดีจอ"><svg class="ic" aria-hidden="true"><use href="#i-home" xlink:href="#i-home"/></svg></button>
+            <button type="button" data-zoom="out" aria-label="ซูมออก"><svg class="ic" aria-hidden="true"><use href="#i-minus" xlink:href="#i-minus"/></svg></button>
+            <button type="button" data-zoom="in" aria-label="ซูมเข้า"><svg class="ic" aria-hidden="true"><use href="#i-plus" xlink:href="#i-plus"/></svg></button>
           </div>
         </div>
         <div class="rothint">ลากบนภาพเพื่อหมุน · สองนิ้ว/คลิกขวาเพื่อเลื่อน · บีบ/ล้อเมาส์เพื่อซูม</div>
       </div>
       <div class="matpop hidden" id="matPop">
-        <div class="sp-head"><b>🎨 วัสดุและสีชิ้นงาน</b><button type="button" id="matClose">✕</button></div>
+        <div class="sp-head"><b><svg class="ic" aria-hidden="true"><use href="#i-color" xlink:href="#i-color"/></svg> วัสดุและสีชิ้นงาน</b><button type="button" id="matClose" aria-label="ปิด"><svg class="ic" aria-hidden="true"><use href="#i-close" xlink:href="#i-close"/></svg></button></div>
         <div class="matlist" id="matList"></div>
         <div class="matcustom"><span>สีเอง:</span><span id="matSwatches"></span><input type="color" id="matColor" title="เลือกสีเอง"></div>
         <label class="matsoft"><input type="checkbox" id="optSoft" checked> ลดแสงสะท้อน (สบายตา) – ใช้กับทุกโหมด</label>
         <div class="mathint" id="matHint"></div>
       </div>
       <div class="secpanel hidden" id="secPanel">
-        <div class="sp-head"><b id="secTitle" title="แตะเพื่อย่อ/ขยาย">✂️ ผ่าชิ้นงาน <i class="sp-caret">▾</i></b><span><button type="button" id="secReset" title="กลับค่าเริ่มต้น">รีเซ็ต</button> <button type="button" id="secHide" title="ปิดการผ่า">✕</button></span></div>
+        <div class="sp-head"><b id="secTitle" title="แตะเพื่อย่อ/ขยาย"><svg class="ic" aria-hidden="true"><use href="#i-section" xlink:href="#i-section"/></svg> ผ่าชิ้นงาน <i class="sp-caret">▾</i></b><span><button type="button" id="secReset" title="กลับค่าเริ่มต้น">รีเซ็ต</button> <button type="button" id="secHide" title="ปิดการผ่า">✕</button></span></div>
         <div class="sp-row" data-axis="x"><label><input type="checkbox" class="sp-on"> <b class="ax">X</b></label><input type="range" class="sp-val" min="0" max="1000" step="1"><output class="sp-out">0</output><button type="button" class="sp-flip" title="กลับด้านที่ตัดออก">⇄</button></div>
         <div class="sp-row" data-axis="y"><label><input type="checkbox" class="sp-on"> <b class="ax">Y</b></label><input type="range" class="sp-val" min="0" max="1000" step="1"><output class="sp-out">0</output><button type="button" class="sp-flip" title="กลับด้านที่ตัดออก">⇄</button></div>
         <div class="sp-row" data-axis="z"><label><input type="checkbox" class="sp-on"> <b class="ax">Z</b></label><input type="range" class="sp-val" min="0" max="1000" step="1"><output class="sp-out">0</output><button type="button" class="sp-flip" title="กลับด้านที่ตัดออก">⇄</button></div>
@@ -116,11 +143,11 @@
       <div class="dro" id="dro"></div>
     </div>
     <div class="player">
-      <button id="btnStart" title="กลับจุดเริ่ม">⏮</button>
-      <button id="btnStepBack" title="ถอยหนึ่งบรรทัด">◀</button>
-      <button id="btnPlay" class="play" title="เล่น/หยุด (Space)">▶</button>
-      <button id="btnStep" title="ไปหนึ่งบรรทัด">▶|</button>
-      <button id="btnEnd" title="ไปจุดจบ">⏭</button>
+      <button id="btnStart" title="กลับจุดเริ่ม"><svg class="ic" aria-hidden="true"><use href="#i-start" xlink:href="#i-start"/></svg></button>
+      <button id="btnStepBack" title="ถอยหนึ่งบรรทัด"><svg class="ic" aria-hidden="true"><use href="#i-back" xlink:href="#i-back"/></svg></button>
+      <button id="btnPlay" class="play" title="เล่น/หยุด (Space)"><svg class="ic" aria-hidden="true"><use href="#i-play" xlink:href="#i-play"/></svg></button>
+      <button id="btnStep" title="ไปหนึ่งบรรทัด"><svg class="ic" aria-hidden="true"><use href="#i-step" xlink:href="#i-step"/></svg></button>
+      <button id="btnEnd" title="ไปจุดจบ"><svg class="ic" aria-hidden="true"><use href="#i-end" xlink:href="#i-end"/></svg></button>
       <input type="range" id="scrub" min="0" max="1000" value="1000" step="1" aria-label="ตำแหน่งเวลา">
       <span class="time" id="timeLbl">0:00 / 0:00</span>
       <select id="speedSel" title="ความเร็วการเล่น">
@@ -133,9 +160,9 @@
 </main>
 
 <nav class="mobnav" id="mobnav">
-  <button data-panel="code">📝<span>โค้ด</span></button>
-  <button data-panel="view" class="on">🧊<span>มุมมอง</span></button>
-  <button data-panel="info">📊<span>ข้อมูล</span></button>
+  <button data-panel="code"><svg class="ic" aria-hidden="true"><use href="#i-code" xlink:href="#i-code"/></svg><span>โค้ด</span></button>
+  <button data-panel="view" class="on"><svg class="ic" aria-hidden="true"><use href="#i-cube" xlink:href="#i-cube"/></svg><span>มุมมอง</span></button>
+  <button data-panel="info"><svg class="ic" aria-hidden="true"><use href="#i-chart" xlink:href="#i-chart"/></svg><span>ข้อมูล</span></button>
 </nav>
 
 <!-- Settings -->
@@ -204,9 +231,9 @@
 <dialog id="dlgExamples">
   <form method="dialog" class="dlg" novalidate>
     <h2>ตัวอย่างโปรแกรม</h2>
-    <h3>⚙️ CNC</h3><div class="exlist" id="exCnc"></div>
-    <h3>🔥 เลเซอร์</h3><div class="exlist" id="exLaser"></div>
-    <h3>🔩 กลึง</h3><div class="exlist" id="exLathe"></div>
+    <h3><svg class="ic" aria-hidden="true"><use href="#i-cnc" xlink:href="#i-cnc"/></svg> CNC</h3><div class="exlist" id="exCnc"></div>
+    <h3><svg class="ic" aria-hidden="true"><use href="#i-laser" xlink:href="#i-laser"/></svg> เลเซอร์</h3><div class="exlist" id="exLaser"></div>
+    <h3><svg class="ic" aria-hidden="true"><use href="#i-lathe" xlink:href="#i-lathe"/></svg> กลึง</h3><div class="exlist" id="exLathe"></div>
     <div class="dlg-btns"><button value="cancel" class="ghost">ปิด</button></div>
   </form>
 </dialog>

@@ -265,3 +265,15 @@ body.mode-lathe .notlathe { display: none !important; }
   .vbar button.tgl { font-size: 12px; padding: 4px 8px; }
   fieldset label input[type=number], fieldset label select { width: 42%; }
 }
+
+/* line icons (inline SVG sprite) */
+svg.ic { width: 1.25em; height: 1.25em; vertical-align: -0.27em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.actions button svg.ic { width: 18px; height: 18px; }
+#modeSeg button svg.ic { width: 17px; height: 17px; margin-right: 2px; }
+#modeSeg button[data-mode="cnc"]:not(.on) svg.ic { color: #38bdf8; }
+#modeSeg button[data-mode="laser"]:not(.on) svg.ic { color: #fb923c; }
+#modeSeg button[data-mode="lathe"]:not(.on) svg.ic { color: #a3e635; }
+.player button svg.ic { width: 18px; height: 18px; vertical-align: middle; }
+.rotpad button svg.ic { width: 17px; height: 17px; vertical-align: middle; stroke-width: 2.2; }
+.mobnav button svg.ic { width: 20px; height: 20px; }
+.exlist + h3 svg.ic, h3 svg.ic { width: 18px; height: 18px; }

@@ -563,6 +563,10 @@
       this.dz = stock.L / this.n;
       this.rOut = new Float32Array(this.n).fill(this.R);
       this.rIn = new Float32Array(this.n).fill(Math.max(0, (stock.bore || 0) / 2));
+      // lead of the thread cut into each cell (0 = none), outside and inside; the 3D view
+      // draws those stretches as a real helix
+      this.thrOut = new Float32Array(this.n);
+      this.thrIn = new Float32Array(this.n);
       this.cfg = cfg;
       this.carvedIndex = 0;
       this.version = 0;
@@ -636,6 +640,24 @@
       let tool = this.toolOf(m.tool);
       if (tool.type === 'turn' && Math.max(Math.abs(r0), Math.abs(r1)) < 0.3 && Math.abs(z1 - z0) > Math.abs(r1 - r0)) tool = { type: 'drill', size: 0 };
       const thread = m.thread ? { lead: m.fRaw || 1 } : null;
+      if (thread && Math.abs(z1 - z0) >= thread.lead) {
+        // one V every lead from the start of the pass, so every pass lands in the same grooves
+        const lz = Math.abs(z1 - z0), k1 = Math.floor(lz / thread.lead + 1e-6);
+        let tch = false;
+        const zm = (z0 + z1) / 2, im = Math.max(0, Math.min(this.n - 1, this.cell(zm)));
+        const inner = this.rIn[im] > 0 && (r0 + r1) / 2 < (this.rIn[im] + this.rOut[im]) / 2;
+        for (let k = 0; k <= k1; k++) {
+          const f = (k * thread.lead) / lz;
+          if (this.stamp(z0 + (z1 - z0) * f, r0 + (r1 - r0) * f, tool, thread)) tch = true;
+        }
+        if (tch) { // remember the threaded length (crests included) for the 3D helix
+          const zEnd = z0 + (z1 - z0) * (k1 * thread.lead) / lz, h = thread.lead / 2;
+          const a = Math.max(0, this.cell(Math.min(z0, zEnd) - h)), b = Math.min(this.n - 1, this.cell(Math.max(z0, zEnd) + h));
+          const arr = inner ? this.thrIn : this.thrOut;
+          for (let i = a; i <= b; i++) if (this.rOut[i] > 0) arr[i] = thread.lead;
+        }
+        return tch;
+      }
       const len = Math.hypot(z1 - z0, r1 - r0);
       const step = thread ? Math.max(this.dz, m.fRaw || 1) : this.dz * 0.5;
       const n = Math.max(1, Math.ceil(len / step));
@@ -648,7 +670,7 @@
     }
 
     carveTo(moves, to, pos, budgetMs) {
-      if (to < this.carvedIndex) { this.rOut.fill(this.R); this.rIn.fill(this.bore0); this.carvedIndex = 0; this.version++; }
+      if (to < this.carvedIndex) { this.rOut.fill(this.R); this.rIn.fill(this.bore0); this.thrOut.fill(0); this.thrIn.fill(0); this.carvedIndex = 0; this.version++; }
       const t0 = performance.now();
       let ch = false;
       while (this.carvedIndex < to) {
@@ -679,6 +701,23 @@
         return simplifyPolyline(pts, tol);
       };
       return { outer: mk(this.rOut), inner: mk(this.rIn) };
+    }
+
+    // threaded stretches: [{ z0, z1, lead, inner }] (only those at least one lead long)
+    threadRuns() {
+      const runs = [];
+      for (const [arr, inner] of [[this.thrOut, false], [this.thrIn, true]]) {
+        let i = 0;
+        while (i < this.n) {
+          if (!arr[i]) { i++; continue; }
+          const lead = arr[i]; let j = i;
+          while (j + 1 < this.n && arr[j + 1] === lead) j++;
+          const z0 = this.zMin + i * this.dz, z1 = this.zMin + (j + 1) * this.dz;
+          if (z1 - z0 >= lead) runs.push({ z0, z1, lead, inner, i0: i, i1: j });
+          i = j + 1;
+        }
+      }
+      return runs;
     }
 
     volumeRemoved() {
@@ -868,19 +907,25 @@
   // 3-jaw power chuck proportions for a bar of radius R (mm), shared by the 2D and 3D views.
   // Stepped top jaws sit on master jaws that slide in guideways cut in the chuck face;
   // the gripping step closes onto the bar's surface.
+  // The chuck is a standard size (smallest one whose jaws can open to the bar); the chuck
+  // itself does not change with the bar: its jaws slide in for small bars and out for big ones.
+  const CHUCK_SIZES = [130, 160, 200, 250, 315, 400, 500, 630];
   function chuckDims(R) {
-    const Rc = Math.max(R * 2.4, R + 30);            // chuck body radius
+    let Dc = CHUCK_SIZES.find((D) => R <= D * 0.25);  // jaws open to half the chuck diameter
+    if (!Dc) Dc = Math.ceil(R / 0.25);
+    const Rc = Dc / 2;                               // chuck body radius
     const Lc = Math.max(30, Rc * 0.7);               // body length
-    const grip = Math.min(15, Math.max(8, R * 0.5)); // axial height of the gripping step
-    const w = Math.max(8, Math.min(R * 0.55, 24));   // jaw width
+    const w = Rc * 0.25;                             // jaw width
     const ws = w + 0.8;                              // guideway width
-    const rb = Math.max(Rc * 0.28, ws * 0.7);        // through bore
-    const Lj = Math.min((Rc - R) * 0.78, Rc - R - 1.5); // top jaw radial length
+    const rb = Rc * 0.28;                            // through bore
+    const Lj = Rc * 0.42;                            // top jaw radial length
     const s1 = Lj * 0.24, s2 = Lj * 0.24, s3 = Lj - s1 - s2; // radial steps
+    const grip = Math.min(30, Math.max(8, Rc * 0.16));
     const H1 = grip, H2 = grip * 0.66, H3 = Math.max(4, grip * 0.4); // axial step heights
     const Dp = Math.min(7, Math.max(2.5, Lc * 0.1)); // guideway depth
     const lift = 0.8;                                // master jaw stands this far out of the face
-    return { Rc, Lc, grip, w, ws, rb, Lj, s1, s2, s3, H1, H2, H3, Dp, lift,
+    return { Dc, Rc, Lc, grip, w, ws, rb, Lj, s1, s2, s3, H1, H2, H3, Dp, lift,
+      open: Math.max(4, Rc * 0.06),                  // how far the jaws open to load a bar
       Lb: Math.min(30, Math.max(8, Lc * 0.28)),      // back plate
       Ls: Lc * 0.6 };                                // spindle nose
   }

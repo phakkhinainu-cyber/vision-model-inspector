@@ -51,7 +51,14 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        web = new WebView(this);
+        try {
+            web = new WebView(this);
+        } catch (Throwable e) {
+            // no usable WebView (missing, disabled or in the middle of an update)
+            web = null;
+            showWebViewProblem("เครื่องนี้ไม่มี Android System WebView ที่ใช้งานได้ (อาจถูกปิดไว้หรือกำลังอัปเดต)");
+            return;
+        }
         web.setBackgroundColor(Color.parseColor("#0B1220"));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         setContentView(web);
@@ -113,12 +120,45 @@ public class MainActivity extends Activity {
             }
         });
 
+        int ver = webViewMajorVersion(s.getUserAgentString());
+        if (ver > 0 && ver < MIN_WEBVIEW) {
+            showWebViewProblem("Android System WebView ในเครื่องนี้เป็นรุ่น " + ver + " ซึ่งเก่าเกินไป (ต้องรุ่น " + MIN_WEBVIEW + " ขึ้นไป)");
+        }
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState);
         } else {
             web.loadUrl(START_URL);
         }
         handleIntent(getIntent());
+    }
+
+    /** Oldest Chrome/WebView major version that runs the app (ES2015 + WebGL). */
+    private static final int MIN_WEBVIEW = 51;
+
+    private static int webViewMajorVersion(String ua) {
+        if (ua == null) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)").matcher(ua);
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
+    }
+
+    /** Explains how to fix an old or missing WebView, with a button to its Play Store page. */
+    private void showWebViewProblem(String why) {
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("ต้องอัปเดต WebView")
+            .setMessage(why + "\n\nวิธีแก้: เปิด Play Store ค้นหา \"Android System WebView\" และ \"Chrome\" แล้วกดอัปเดต (หรือเปิดใช้งาน) จากนั้นเปิดแอปนี้ใหม่\n\nหรือใช้ไฟล์ G-code-Sim-3D.html เปิดในเบราว์เซอร์ Chrome / Firefox แทนได้")
+            .setPositiveButton("เปิด Play Store", (d, w) -> openStore("com.google.android.webview"))
+            .setNegativeButton(web == null ? "ปิด" : "ใช้ต่อ", (d, w) -> { if (web == null) finish(); })
+            .setCancelable(web != null)
+            .show();
+    }
+
+    private void openStore(String pkg) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg)));
+        } catch (ActivityNotFoundException e) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + pkg))); }
+            catch (ActivityNotFoundException ignored) { }
+        }
     }
 
     private boolean handleExternal(Uri uri) {
@@ -137,7 +177,7 @@ public class MainActivity extends Activity {
     }
 
     private void handleIntent(Intent intent) {
-        if (intent == null) return;
+        if (intent == null || web == null) return;
         Uri uri = null;
         if (Intent.ACTION_VIEW.equals(intent.getAction())) uri = intent.getData();
         else if (Intent.ACTION_SEND.equals(intent.getAction())) {
@@ -257,6 +297,7 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
+        if (web == null) { super.onBackPressed(); return; }
         web.evaluateJavascript(
             "(function(){var d=document.querySelector('dialog[open]');if(d){d.close();return 1}" +
             "var m=document.getElementById('main');if(m&&m.dataset.panel!=='view'&&window.matchMedia('(max-width: 860px)').matches){" +
@@ -272,14 +313,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        web.saveState(outState);
+        if (web != null) web.saveState(outState);
     }
 
     @Override
-    protected void onPause() { super.onPause(); web.onPause(); }
+    protected void onPause() { super.onPause(); if (web != null) web.onPause(); }
 
     @Override
-    protected void onResume() { super.onResume(); web.onResume(); }
+    protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
 
     @Override
     protected void onDestroy() {

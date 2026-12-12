@@ -565,6 +565,13 @@
     $('#secPath').checked = sec.path;
   }
   function sectionChanged() { view3d.applySection(); syncSectionUI(); frame(true); }
+  // a slider drag fires many input events per frame: apply the planes and draw once per frame
+  let secPending = false;
+  function sectionDragRedraw() {
+    if (secPending) return;
+    secPending = true;
+    requestAnimationFrame(() => { secPending = false; view3d.applySection(); view3d.markActive && view3d.markActive(); frame(true, true); });
+  }
   btnSec.addEventListener('click', () => {
     const sec = app.section;
     sec.on = !sec.on;
@@ -587,7 +594,7 @@
       a.v = lo + (hi - lo) * (+e.target.value / 1000);
       if (!a.on) { a.on = true; row.querySelector('.sp-on').checked = true; row.classList.remove('off'); }
       row.querySelector('.sp-out').textContent = fmtSec(ax, a.v);
-      view3d.applySection(); frame(true);
+      sectionDragRedraw();
     });
   });
   app.onModeChangedSection = function () {
@@ -649,7 +656,7 @@
   speedSel.addEventListener('change', () => { app.settings.speed = +speedSel.value; persistSettings(); });
   function setPlaying(p) {
     app.playing = p;
-    $('#btnPlay').textContent = p ? '❚❚' : '▶';
+    $('#btnPlay').innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-' + (p ? 'pause' : 'play') + '" xlink:href="#i-' + (p ? 'pause' : 'play') + '"/></svg>';
     if (p) { last = performance.now(); kick(); }
   }
   $('#btnPlay').addEventListener('click', togglePlay);
@@ -971,13 +978,15 @@
       d.showModal();
     });
   }
-  $('#btnNew').addEventListener('click', async () => {
-    if (ta.value.trim() && !(await askConfirm('ล้างโค้ดปัจจุบันและเริ่มไฟล์ใหม่?'))) return;
-    const laser = app.settings.mode === 'laser', lathe = app.settings.mode === 'lathe';
-    setCode(lathe ? 'O0100 (งานกลึงใหม่)\nG21 G99\nG28 U0 W0\nT0101\nG50 S2500\nG96 S180 M03\nG00 X52 Z2\n'
-      : laser ? '; งานเลเซอร์ใหม่\nG21 G90\nM4 S0\nG0 X0 Y0\n' : '(งาน CNC ใหม่)\nG21 G90 G17\nS10000 M3\nG0 Z5\n', laser ? 'ใหม่.gcode' : 'ใหม่.nc');
-    selectTab('code'); if (isNarrow()) setPanel('code');
-    ta.focus();
+  $('#btnNew').addEventListener('click', () => {
+    (ta.value.trim() ? askConfirm('ล้างโค้ดปัจจุบันและเริ่มไฟล์ใหม่?') : Promise.resolve(true)).then((ok) => {
+      if (!ok) return;
+      const laser = app.settings.mode === 'laser', lathe = app.settings.mode === 'lathe';
+      setCode(lathe ? 'O0100 (งานกลึงใหม่)\nG21 G99\nG28 U0 W0\nT0101\nG50 S2500\nG96 S180 M03\nG00 X52 Z2\n'
+        : laser ? '; งานเลเซอร์ใหม่\nG21 G90\nM4 S0\nG0 X0 Y0\n' : '(งาน CNC ใหม่)\nG21 G90 G17\nS10000 M3\nG0 Z5\n', laser ? 'ใหม่.gcode' : 'ใหม่.nc');
+      selectTab('code'); if (isNarrow()) setPanel('code');
+      ta.focus();
+    });
   });
 
   // ---------- examples ----------
@@ -1058,7 +1067,7 @@
     } catch (e) { el.textContent = '⚠️ ' + e.message; }
   }
   function openGenerator(shape) {
-    $('#genModeLbl').textContent = app.settings.mode === 'laser' ? '🔥 เลเซอร์' : app.settings.mode === 'lathe' ? '🔩 กลึง (Fanuc)' : '⚙️ CNC (ดอก D' + app.settings.toolDia + ')';
+    $('#genModeLbl').textContent = app.settings.mode === 'laser' ? 'เลเซอร์' : app.settings.mode === 'lathe' ? 'กลึง (Fanuc)' : 'CNC (ดอก D' + app.settings.toolDia + ')';
     if (shape) gf.elements.shape.value = shape;
     genShow(); svgInfo();
     dlgG.showModal();
@@ -1168,11 +1177,10 @@
   // ---------- PWA install / offline ----------
   let deferredPrompt = null;
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; $('#btnInstall').classList.remove('hidden'); });
-  $('#btnInstall').addEventListener('click', async () => {
+  $('#btnInstall').addEventListener('click', () => {
     if (!deferredPrompt) return;
     deferredPrompt.prompt();
-    await deferredPrompt.userChoice;
-    deferredPrompt = null; $('#btnInstall').classList.add('hidden');
+    Promise.resolve(deferredPrompt.userChoice).then(() => { deferredPrompt = null; $('#btnInstall').classList.add('hidden'); });
   });
   try {
     if (!inHost && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !isAndroid) {
@@ -1205,4 +1213,5 @@
   if (app.settings.mode === 'lathe') app.onModeChangedSection();
   view3d.view('iso');
   frame(true);
+  app.started = true;
 })();

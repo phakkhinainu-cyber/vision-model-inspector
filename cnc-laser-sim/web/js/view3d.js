@@ -951,9 +951,10 @@
     stepAnimation(now) {
       const ja = this.jawAnim;
       if (ja && this.jawSlides) {
-        const t = Math.min(1, (now - ja.start) / ja.dur);
-        const e = 1 - Math.pow(1 - t, 3);
-        for (const sl of this.jawSlides) sl.position.z = ja.open * (1 - e);
+        const el = now - ja.start, ease = (u) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+        const off = el < ja.t1 ? ja.from + (ja.open - ja.from) * ease(el / ja.t1) : ja.open * (1 - ease(Math.min(1, (el - ja.t1) / ja.t2)));
+        for (const sl of this.jawSlides) sl.position.z = off;
+        const t = el >= ja.t1 + ja.t2 ? 1 : 0;
         if (t >= 1) { this.jawAnim = null; if (!this.anim) this.animating = false; }
         else { this.needsDraw = true; if (this.app.requestRedraw) requestAnimationFrame(() => { this.needsDraw = true; this.app.requestRedraw(); }); }
       }
@@ -1027,7 +1028,7 @@
       this.jawSlides = [];
       const bj = Math.min(0.4, d.w * 0.04), xj = x0 + d.lift;
       const r1 = R + d.s1, r2 = r1 + d.s2, r3 = R + d.Lj;
-      const open = Math.max(4, R * 0.25);
+      const open = d.open;
       const m0 = Math.max(r1, d.rb + 0.6), m1 = Math.min(r3 - 1, d.Rc - 0.6 - open);
       const prof = [[xj + bj, R + bj], [xj + d.H1, R + bj], [xj + d.H1, r1], [xj + d.H2, r1], [xj + d.H2, r2], [xj + d.H3, r2], [xj + d.H3, r3], [xj + bj, r3]];
       const xt = xj + d.H3 + bj, rh = Math.min(d.w * 0.17, d.s3 * 0.17);
@@ -1050,7 +1051,12 @@
         chuck.add(jawG);
       }
       // jaws open, then close onto the bar when a job is loaded
-      this.jawAnim = { start: performance.now(), dur: 700, open };
+      // jaws travel like on the machine: from where they were (same chuck) out to open, then close onto the bar
+      const prev = this.lastJaw && this.lastJaw.Dc === d.Dc ? this.lastJaw.R - R : open;
+      this.lastJaw = { Dc: d.Dc, R };
+      const t1 = Math.abs(prev - open) > 0.5 ? Math.min(900, 250 + Math.abs(prev - open) * 25) : 0;
+      this.jawAnim = { start: performance.now(), from: prev, open, t1, t2: 650 };
+      for (const sl of this.jawSlides) sl.position.z = prev;
       this.animating = true;
       chuck.traverse((o) => { if (o.isMesh) o.userData.capColor = 0x3b4250; });
       this.chuck = chuck;
@@ -1074,17 +1080,37 @@
         outer = [[box.min[0], box.max[1]], [box.max[0], box.max[1]]];
         inner = [[box.min[0], (ls.bore || 0) / 2], [box.max[0], (ls.bore || 0) / 2]];
       }
-      // closed section loop (z, r): along outer then back along inner
+      // threaded stretches are drawn as a helical patch; the plain revolve skips them
+      const runs = sim ? sim.threadRuns() : [];
+      const rAt = (arr, z) => { // profile radius at z from the cell values
+        const f = (z - sim.zMin) / sim.dz - 0.5, i = Math.max(0, Math.min(sim.n - 1, Math.floor(f))), j = Math.min(sim.n - 1, i + 1), t = Math.max(0, Math.min(1, f - i));
+        return arr[i] + (arr[j] - arr[i]) * t;
+      };
+      const cutRuns = (line, inner) => {
+        let out = line;
+        for (const r of runs) {
+          if (r.inner !== inner) continue;
+          const arr = inner ? sim.rIn : sim.rOut;
+          const a = out.filter((p) => p[0] <= r.z0 + 1e-6), b = out.filter((p) => p[0] >= r.z1 - 1e-6);
+          out = a.concat([[r.z0, rAt(arr, r.z0)], [r.z1, rAt(arr, r.z1), 'gap']], b);
+        }
+        return out;
+      };
+      // closed section loop (z, r): along outer then back along inner. A point marked 'gap'
+      // ends a stretch that the helix covers (no surface between it and its neighbour).
       const loop = [];
-      for (const p of outer.concat(inner.slice().reverse())) {
-        const q = [p[0], Math.max(0, p[1])];
+      const innerRev = cutRuns(inner, true).slice().reverse();
+      for (let k = 0; k < innerRev.length; k++) if (innerRev[k][2] === 'gap') innerRev[k] = [innerRev[k][0], innerRev[k][1], 'gapFrom']; // reversed: the gap starts here
+      for (const p of cutRuns(outer, false).concat(innerRev)) {
+        const q = [p[0], Math.max(0, p[1]), p[2]];
         const last = loop[loop.length - 1];
         if (!last || Math.abs(last[0] - q[0]) > 1e-5 || Math.abs(last[1] - q[1]) > 1e-5) loop.push(q);
+        else if (q[2]) last[2] = q[2];
       }
       if (loop.length < 3) return;
       loop.push(loop[0].slice());
       // most updates during playback do not change the simplified profile: then nothing to do
-      const key = loop.map((p) => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(';');
+      const key = loop.map((p) => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(';') + '|' + runs.map((r) => r.i0 + ':' + r.i1).join(',') + (runs.length ? '|' + sim.version : '');
       if (!force && key === this.latheKey && this.latheMesh) return;
       this.latheKey = key;
       // revolve: every profile segment gets its own ring of vertices and normal, so surfaces
@@ -1094,6 +1120,7 @@
       for (let j = 0; j <= N; j++) { const a = (j / N) * Math.PI * 2; sn.push(Math.sin(a)); cs.push(Math.cos(a)); }
       for (let k = 0; k < loop.length - 1; k++) {
         const p = loop[k], q = loop[k + 1];
+        if (q[2] === 'gap' || p[2] === 'gapFrom') continue; // covered by a helix
         const dz = q[0] - p[0], dr = q[1] - p[1], len = Math.hypot(dz, dr);
         if (len < 1e-6 || (p[1] < 1e-6 && q[1] < 1e-6)) continue;
         const nz = -dr / len, nr = dz / len;
@@ -1106,6 +1133,35 @@
           const a = base + 2 * j, b = a + 2, d = a + 1, c = a + 3;
           idx.push(a, b, d, c, d, b);
         }
+      }
+      // helix: the groove profile turns with the angle (right-hand thread), r(z - lead * a / 2pi)
+      const totalRows = runs.reduce((n, r) => n + (r.z1 - r.z0) / (r.lead / 12), 0);
+      const rowScale = Math.max(1, totalRows / 1500);
+      for (const r of runs) {
+        const arr = r.inner ? sim.rIn : sim.rOut, len = r.z1 - r.z0, L = r.lead;
+        const rows = Math.max(2, Math.ceil(len / (L / 12) / rowScale));
+        const pp = [], ii = [];
+        for (let k = 0; k <= rows; k++) {
+          const z = r.z0 + len * k / rows;
+          for (let j = 0; j <= N; j++) {
+            let zs = z;
+            if (k > 0 && k < rows) { zs = z - L * j / N; if (zs < r.z0) zs += L * Math.ceil((r.z0 - zs) / L); }
+            const rr = Math.max(0, rAt(arr, zs));
+            pp.push(rr * sn[j], z, rr * cs[j]);
+          }
+        }
+        for (let k = 0; k < rows; k++) for (let j = 0; j < N; j++) {
+          const a = k * (N + 1) + j, b = a + 1, d = a + N + 1, c = d + 1;
+          if (r.inner) ii.push(a, d, b, c, b, d); else ii.push(a, b, d, c, d, b);
+        }
+        const hg = new T.BufferGeometry();
+        hg.setAttribute('position', new T.Float32BufferAttribute(pp, 3));
+        hg.setIndex(ii);
+        hg.computeVertexNormals();
+        const base = pos.length / 3, hn = hg.attributes.normal.array;
+        for (let v = 0; v < pp.length; v++) { pos.push(pp[v]); nor.push(hn[v]); }
+        for (const v of ii) idx.push(v + base);
+        hg.dispose();
       }
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
