@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0f172a">
 <meta name="description" content="จำลอง G-code สำหรับเครื่อง CNC และเลเซอร์ ดูได้ทั้ง 2D และ 3D ใช้งานออฟไลน์ได้">
 <title>CNC & Laser G-code Simulator</title>
+<meta name="claude:search" content="A G-code simulator for CNC milling, CNC lathe turning and laser cutting, with 2D and 3D views of the toolpath and a simulated workpiece. Load or write G-code, play it back, rotate, zoom and section the part, and see machined, turned or laser-burned material. Also known as a CNC toolpath viewer, NC code checker or laser cut preview.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -283,6 +284,13 @@
       <button value="append" class="ghost" id="genAppend">ต่อท้ายโค้ดเดิม</button>
       <button value="ok" class="primary">สร้างโค้ด</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="dlgConfirm">
+  <form method="dialog" class="dlg">
+    <p id="confirmMsg" style="margin:4px 0 8px;font-size:15px"></p>
+    <div class="dlg-btns"><button value="cancel" class="ghost">ยกเลิก</button><button value="ok" class="primary">ตกลง</button></div>
   </form>
 </dialog>
 

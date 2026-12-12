@@ -111,6 +111,7 @@ button.icon { padding: 4px 9px; }
 .v2d canvas, .v3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .v2d + .v3d { border-left: 1px solid var(--line); }
 .nogl { padding: 20px; color: var(--muted); }
+.nogl-box .v3tools, .nogl-box .rothint { display: none; }
 .cursorpos { position: absolute; right: 8px; bottom: 6px; font: 11px var(--mono); color: var(--muted); pointer-events: none; }
 .dro {
   position: absolute; left: 8px; top: 8px; pointer-events: none;
@@ -188,6 +189,10 @@ button.tgl.on { background: var(--accent); border-color: var(--accent); color: #
 /* dialogs */
 dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); padding: 0; max-width: min(860px, 96vw); width: 96vw; max-height: 92vh; }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
+#dlgConfirm { width: auto; max-width: min(420px, 92vw); }
+/* minimal dialog for browsers without <dialog> (old iPad Safari) */
+.dlgpoly dialog { display: none; }
+.dlgpoly dialog[open] { display: block; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 100; box-shadow: 0 0 0 100vmax rgba(0,0,0,.55); overflow: auto; }
 .dlg { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; max-height: 92vh; }
 .dlg h2 { margin: 0; font-size: 18px; }
 .dlg h2 small { color: var(--accent); font-size: 13px; margin-left: 6px; }

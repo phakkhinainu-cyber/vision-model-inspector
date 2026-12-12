@@ -67,6 +67,31 @@
   }
   app.getMaterial = () => Materials.resolve(app.settings.mode, app.settings);
 
+  // ---------- dialogs ----------
+  // Older iPad Safari (< 15.4) has no <dialog>; give it a minimal one.
+  if (typeof HTMLDialogElement === 'undefined' || !HTMLDialogElement.prototype.showModal) {
+    document.documentElement.classList.add('dlgpoly');
+    $$('dialog').forEach((d) => {
+      d.showModal = () => { d.setAttribute('open', ''); };
+      d.close = (v) => {
+        if (v !== undefined) d.returnValue = v;
+        d.removeAttribute('open');
+        d.dispatchEvent(new Event('close'));
+      };
+    });
+  }
+  // Buttons inside method="dialog" forms close their dialog from script, so dialogs also
+  // work where form submission is not allowed (claude.ai pages, some WebViews).
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('form[method=dialog] button[value]');
+    if (!b) return;
+    const d = b.closest('dialog');
+    if (!d) return;
+    e.preventDefault();
+    d.close(b.value);
+  });
+  document.addEventListener('submit', (e) => { if (e.target.matches('form[method=dialog]')) e.preventDefault(); }, true);
+
   // ---------- toast ----------
   let toastTimer;
   function toast(msg, ms) {
@@ -849,6 +874,8 @@
 
   // ---------- files ----------
   const fileInput = $('#fileInput');
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS) { fileInput.removeAttribute('accept'); const sv = document.querySelector('#genForm input[name=svgFile]'); if (sv) sv.removeAttribute('accept'); }
   $('#btnOpen').addEventListener('click', () => { fileInput.value = ''; fileInput.click(); });
   fileInput.addEventListener('change', () => { const f = fileInput.files[0]; if (f) openFile(f); });
   function openFile(f) {
@@ -877,8 +904,32 @@
     const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f) openFile(f);
   });
 
+  // Inside a claude.ai artifact page, files are saved through the platform's downloads capability.
+  let hostDownloads = null;
+  const inHost = !!(window.claude && typeof window.claude.use === 'function');
+  if (inHost) { try { window.claude.use('downloads').then((d) => { hostDownloads = d; }).catch(() => {}); } catch (e) { /* not available */ } }
+  const HOST_EXT = ['txt', 'json', 'png', 'svg', 'html', 'csv'];
+  function hostSave(name, data, what) {
+    const ext = (name.split('.').pop() || '').toLowerCase();
+    const filename = HOST_EXT.includes(ext) ? name : name + '.txt'; // .nc/.gcode are saved as text files
+    hostDownloads.save({ filename, data }).then(() => {
+      toast('บันทึก ' + filename + ' แล้ว' + (filename !== name ? ' (เปลี่ยนนามสกุลกลับเป็น .' + ext + ' ก่อนส่งเข้าเครื่อง)' : ''), 4000);
+    }).catch((e) => {
+      const c = e && e.code;
+      if (c === 'declined') return;
+      if (what === 'text') copyText(data, 'บันทึกไฟล์ไม่ได้ในหน้านี้ – คัดลอกโค้ดไว้ในคลิปบอร์ดแทนแล้ว');
+      else toast('บันทึกไฟล์ไม่ได้ในหน้านี้ (' + (c || 'unavailable') + ')', 4000);
+    });
+  }
+  function copyText(text, okMsg) {
+    try {
+      navigator.clipboard.writeText(text).then(() => toast(okMsg || 'คัดลอกแล้ว', 4000), () => toast('บันทึก/คัดลอกไม่ได้ – เลือกข้อความในช่องโค้ดแล้วคัดลอกเอง', 5000));
+    } catch (e) { toast('บันทึก/คัดลอกไม่ได้ – เลือกข้อความในช่องโค้ดแล้วคัดลอกเอง', 5000); }
+  }
   function downloadText(text, name, mime) {
     if (isAndroid && window.AndroidBridge.saveFile) { window.AndroidBridge.saveFile(name, text, mime || 'text/plain'); return; }
+    if (hostDownloads) { hostSave(name, text, 'text'); return; }
+    if (inHost) { copyText(text, 'หน้านี้บันทึกไฟล์ไม่ได้ – คัดลอกโค้ดไว้ในคลิปบอร์ดแล้ว'); return; }
     const blob = new Blob([text], { type: mime || 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = name;
@@ -887,6 +938,13 @@
   }
   function downloadDataUrl(url, name) {
     if (isAndroid && window.AndroidBridge.saveBase64) { window.AndroidBridge.saveBase64(name, url.split(',')[1], 'image/png'); return; }
+    if (hostDownloads || inHost) {
+      if (!hostDownloads) { toast('หน้านี้บันทึกภาพไม่ได้', 3000); return; }
+      const bin = atob(url.split(',')[1]); const buf = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      hostSave(name, buf, 'image');
+      return;
+    }
     const a = document.createElement('a'); a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
   }
@@ -895,8 +953,18 @@
     if (!/\.[a-z0-9]+$/i.test(name)) name += app.settings.mode === 'laser' ? '.gcode' : '.nc';
     downloadText(ta.value, name);
   });
-  $('#btnNew').addEventListener('click', () => {
-    if (ta.value.trim() && !confirm('ล้างโค้ดปัจจุบันและเริ่มไฟล์ใหม่?')) return;
+  function askConfirm(msg) {
+    return new Promise((resolve) => {
+      const d = $('#dlgConfirm');
+      $('#confirmMsg').textContent = msg;
+      const done = () => { d.removeEventListener('close', done); resolve(d.returnValue === 'ok'); };
+      d.addEventListener('close', done);
+      d.returnValue = '';
+      d.showModal();
+    });
+  }
+  $('#btnNew').addEventListener('click', async () => {
+    if (ta.value.trim() && !(await askConfirm('ล้างโค้ดปัจจุบันและเริ่มไฟล์ใหม่?'))) return;
     const laser = app.settings.mode === 'laser', lathe = app.settings.mode === 'lathe';
     setCode(lathe ? 'O0100 (งานกลึงใหม่)\nG21 G99\nG28 U0 W0\nT0101\nG50 S2500\nG96 S180 M03\nG00 X52 Z2\n'
       : laser ? '; งานเลเซอร์ใหม่\nG21 G90\nM4 S0\nG0 X0 Y0\n' : '(งาน CNC ใหม่)\nG21 G90 G17\nS10000 M3\nG0 Z5\n', laser ? 'ใหม่.gcode' : 'ใหม่.nc');
@@ -1098,9 +1166,11 @@
     await deferredPrompt.userChoice;
     deferredPrompt = null; $('#btnInstall').classList.add('hidden');
   });
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !isAndroid) {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* offline cache unavailable */ });
-  }
+  try {
+    if (!inHost && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !isAndroid) {
+      navigator.serviceWorker.register('sw.js').catch(() => { /* offline cache unavailable */ });
+    }
+  } catch (e) { /* sandboxed page: no offline cache */ }
 
   // Android bridge callback for files opened via intent
   window.__openFromAndroid = function (name, text) { setCode(text, name); setPlaying(false); toast('เปิดไฟล์ ' + name); };
@@ -1116,6 +1186,11 @@
   else {
     const ex = examplesFor(app.settings.mode)[0];
     setCode(ex.make(), ex.name + extFor(app.settings.mode));
+  }
+  if (!view3d.ok) {
+    // no WebGL on this device: run in 2D
+    if (app.settings.view !== '2d') { app.settings.view = '2d'; setView('2d'); }
+    setTimeout(() => toast('อุปกรณ์นี้เปิดภาพ 3D ไม่ได้ – แสดงแบบ 2D', 5000), 600);
   }
   applyOrbitMode();
   applyPartOnly();

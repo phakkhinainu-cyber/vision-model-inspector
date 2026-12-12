@@ -154,7 +154,12 @@
         // MSAA is costly on tablets; at high pixel density it is hardly visible
         this.renderer = new T.WebGLRenderer({ antialias: q === 'high' || (q === 'auto' && this.maxDpr < 1.5), powerPreference: 'high-performance' });
       } catch (e) {
-        container.innerHTML = '<div class="nogl">อุปกรณ์นี้ไม่รองรับ WebGL – ใช้มุมมอง 2D แทน</div>';
+        // keep the container's own controls; just add a message
+        const msg = document.createElement('div');
+        msg.className = 'nogl';
+        msg.textContent = 'อุปกรณ์หรือเบราว์เซอร์นี้เปิดภาพ 3D (WebGL) ไม่ได้ – ใช้มุมมอง 2D แทน (ถ้าเป็น iPad ให้ปิด Lockdown Mode หรือปิดแท็บอื่นแล้วโหลดใหม่)';
+        container.appendChild(msg);
+        container.classList.add('nogl-box');
         return;
       }
       this.ok = true;
