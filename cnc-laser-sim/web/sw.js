@@ -1,8 +1,8 @@
 /* Offline cache: everything the app needs is stored on first visit. */
-const CACHE = 'cnclaser-v1.0.0';
+const CACHE = 'cnclaser-v1.1.0';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/three.min.js', './js/gcode.js', './js/heightmap.js', './js/view2d.js',
+  './js/three.min.js', './js/gcode.js', './js/heightmap.js', './js/lathe.js', './js/view2d.js',
   './js/view3d.js', './js/generator.js', './js/app.js',
   './icons/icon-192.png', './icons/icon-512.png'
 ];

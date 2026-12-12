@@ -13,6 +13,8 @@ body.light {
 }
 body.laser { --accent: #f97316; }
 body.laser .hl { background: rgba(249,115,22,.22); }
+body.lathe { --accent: #10b981; }
+body.lathe .hl { background: rgba(16,185,129,.22); }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
@@ -144,7 +146,8 @@ fieldset label.chk { justify-content: flex-start; }
 .exlist { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
 .exlist button { text-align: left; padding: 10px 12px; white-space: normal; }
 
-body.laser .cnc-only, body:not(.laser) .laser-only { display: none !important; }
+body:not(.mode-cnc) .cnc-only, body:not(.mode-laser) .laser-only, body:not(.mode-lathe) .lathe-only,
+body.mode-laser .sim-opt, body.mode-lathe .notlathe { display: none !important; }
 
 .toast {
   position: fixed; left: 50%; bottom: calc(80px + var(--safe-b)); transform: translateX(-50%) translateY(20px);

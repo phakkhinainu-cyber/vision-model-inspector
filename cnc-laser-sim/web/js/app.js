@@ -14,7 +14,10 @@
     toolDia: 6, toolType: 'flat', vAngle: 90, simRes: 280,
     laserMaxS: 1000, kerf: 0.15, laserWatt: 10, sheetT: 3,
     view: '3d', rapids: true, width: false, simulate: true, burnPreview: true, path3d: true,
-    speed: 10, follow: true
+    speed: 10, follow: true,
+    latheDialect: 'fanuc', latheDiam: true, latheMaxRpm: 3000, latheHomeX: 150, latheHomeZ: 100,
+    latheNose: 0.4, latheEdge: 1.5, latheDrill: 20, latheD: 50, latheL: 80, latheFace: 0.5, latheBore: 0,
+    latheTools: '1:turn, 2:turn, 3:groove:3, 4:drill:20, 5:bore, 6:thread', halfSection: true
   };
 
   const THEMES = {
@@ -56,8 +59,34 @@
   app.toast = toast;
 
   // ---------- stock box ----------
+  app.getLatheStock = function () {
+    const s = app.settings;
+    if (!s.stockAuto || !app.result || !app.result.moves.length) return { D: s.latheD, L: s.latheL, face: s.latheFace, bore: s.latheBore };
+    if (app._latheStock) return app._latheStock;
+    let maxR = 0, minZ = Infinity, maxZ = -Infinity;
+    for (const m of app.result.moves) {
+      if (m.rapid || m.len === 0) continue;
+      maxR = Math.max(maxR, m.y0, m.y1);
+      minZ = Math.min(minZ, m.x0, m.x1); maxZ = Math.max(maxZ, m.x0, m.x1);
+    }
+    if (!isFinite(minZ)) return { D: s.latheD, L: s.latheL, face: s.latheFace, bore: s.latheBore };
+    // programs approach 1-4 mm above the bar: take the largest common bar size below the largest feed diameter
+    const bars = [6, 8, 10, 12, 16, 20, 25, 30, 32, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 250, 300];
+    let D = Math.max(1, Math.floor(maxR * 2 - 1));
+    for (let i = bars.length - 1; i >= 0; i--) { if (bars[i] <= maxR * 2 - 1 && bars[i] >= maxR * 2 - 6) { D = bars[i]; break; } }
+    const face = maxZ > 0 ? 0.5 : 0;
+    const L = Math.ceil(face - minZ + 15);
+    app._latheStock = { D, L, face, bore: s.latheBore };
+    return app._latheStock;
+  };
+
   app.getStockBox = function () {
     const s = app.settings;
+    if (s.mode === 'lathe') {
+      const ls = app.getLatheStock();
+      const R = ls.D / 2;
+      return { min: [ls.face - ls.L, -R, -R], max: [ls.face, R, R] };
+    }
     if (!s.stockAuto || !app.result || !app.result.moves.length) {
       const tk = s.mode === 'laser' ? s.sheetT : s.stockT;
       return { min: [s.stockX, s.stockY, -tk], max: [s.stockX + s.stockW, s.stockY + s.stockH, 0] };
@@ -141,12 +170,17 @@
   function reparse(fit, toEnd) {
     const s = app.settings;
     const atEnd = !app.result || app.t >= app.result.totalTime - 1e-6;
-    const r = GCode.parse(ta.value, {
-      rapidRate: s.rapidRate, defaultFeed: s.defaultFeed, laserMaxS: s.laserMaxS,
-      homeZ: s.homeZ, mode: s.mode
-    });
+    const r = s.mode === 'lathe'
+      ? LatheGCode.parse(ta.value, {
+        dialect: s.latheDialect, diameter: s.latheDiam, rapidRate: s.rapidRate, maxRpm: s.latheMaxRpm,
+        homeX: s.latheHomeX, homeZ: s.latheHomeZ
+      })
+      : GCode.parse(ta.value, {
+        rapidRate: s.rapidRate, defaultFeed: s.defaultFeed, laserMaxS: s.laserMaxS,
+        homeZ: s.homeZ, mode: s.mode
+      });
     app.result = r;
-    app._autoBox = null;
+    app._autoBox = null; app._latheStock = null;
     errLines = new Set(r.warnings.map((w) => w.line));
     renderWarnings();
     rebuildSim();
@@ -164,6 +198,11 @@
     if (s.mode === 'cnc' && s.simulate && app.result && app.result.moves.length) {
       app.heightmap = new Heightmap(app.getStockBox(), s.simRes, { dia: s.toolDia, type: s.toolType, angle: s.vAngle });
     } else app.heightmap = null;
+    if (s.mode === 'lathe' && s.simulate && app.result) {
+      app.latheSim = LatheGCode.makeSim(app.getLatheStock(), {
+        tools: LatheGCode.parseToolTable(s.latheTools), nose: s.latheNose, edge: s.latheEdge, drillD: s.latheDrill
+      });
+    } else app.latheSim = null;
     view3d.buildStock();
   }
 
@@ -175,6 +214,7 @@
     const laser = s.mode === 'laser';
     const b = st.bounds, cb = st.cutBounds;
     const row = (k, v) => '<dt>' + k + '</dt><dd>' + v + '</dd>';
+    if (s.mode === 'lathe') { $('#stats').innerHTML = latheStats(r, row); return; }
     let h = '<div class="sec">เวลา & ระยะทาง</div>';
     h += row('เวลาโดยประมาณ', GCode.formatTime(st.totalTime));
     h += row('ระยะงาน (ตัด/กัด)', fmt(st.cutDist) + ' mm');
@@ -207,6 +247,32 @@
       h += row('เนื้อวัสดุที่ถูกกัด', '<span id="volOut">-</span>');
     }
     $('#stats').innerHTML = h;
+  }
+  function latheStats(r, row) {
+    const st = r.stats, b = st.bounds, cb = st.cutBounds, ls = app.getLatheStock();
+    let h = '<div class="sec">เวลา & ระยะทาง</div>';
+    h += row('เวลาโดยประมาณ', GCode.formatTime(st.totalTime));
+    h += row('ระยะกลึง (G01/G02/G03)', fmt(st.cutDist - st.threadDist) + ' mm');
+    h += row('ระยะเดินเปล่า G00', fmt(st.rapidDist) + ' mm');
+    if (st.threadPasses) h += row('ตัดเกลียว', st.threadPasses + ' รอบ (' + fmt(st.threadDist) + ' mm)');
+    if (st.dwell) h += row('หน่วงเวลา', fmt(st.dwell) + ' s');
+    h += row('รอบสปินเดิลสูงสุดที่ใช้', fmt(st.maxRpmUsed, 0) + ' rpm');
+    h += '<div class="sec">ขนาด</div>';
+    h += row('Ø กลึงเล็กสุด', fmt(Math.max(0, cb.min[1] * 2), 2) + ' mm');
+    h += row('Ø กลึงใหญ่สุด', fmt(cb.max[1] * 2, 2) + ' mm');
+    h += row('ช่วง Z ที่กลึง', fmt(cb.min[0], 2) + ' → ' + fmt(cb.max[0], 2));
+    h += row('ช่วง X ทั้งหมด (Ø)', fmt(b.min[1] * 2, 1) + ' → ' + fmt(b.max[1] * 2, 1));
+    h += row('ชิ้นงานดิบ', 'Ø' + fmt(ls.D) + ' × ' + fmt(ls.L) + ' mm' + (ls.bore ? ' (รู Ø' + ls.bore + ')' : ''));
+    h += '<div class="sec">โปรแกรม</div>';
+    h += row('รูปแบบโค้ด', app.settings.latheDialect === 'fanuc' ? 'Fanuc' : 'LinuxCNC/GRBL');
+    h += row('จำนวนบรรทัด', st.lines.toLocaleString());
+    h += row('การเคลื่อนที่', st.moves.toLocaleString());
+    h += row('อาร์ค G02/G03', st.arcs.toLocaleString());
+    h += row('หน่วยในไฟล์', st.units === 'inch' ? 'นิ้ว (แปลงเป็น mm)' : 'mm');
+    if (st.tools.length) h += row('ทูลที่ใช้', st.tools.map((t) => 'T' + String(t).padStart(2, '0')).join(', '));
+    if (st.pauses) h += row('จุดหยุด M00/M01', st.pauses);
+    if (app.latheSim) { h += '<div class="sec">จำลองเนื้อวัสดุ</div>'; h += row('เนื้อวัสดุที่ถูกกลึงออก', '<span id="volOut">-</span>'); }
+    return h;
   }
   function renderWarnings() {
     const w = app.result.warnings;
@@ -265,6 +331,7 @@
   bindOpt('#optSim', 'simulate', () => { rebuildSim(); renderStats(); });
   bindOpt('#optBurn', 'burnPreview', () => { applyTheme(); view2d.invalidate(); view3d.buildStock(); });
   bindOpt('#optPath', 'path3d', () => view3d.setPathVisible(app.settings.path3d));
+  bindOpt('#optHalf', 'halfSection', () => { view3d.buildStock(); });
   bindOpt('#optFollow', 'follow');
   view2d.showRapids = view3d.showRapids = app.settings.rapids;
   view2d.showToolWidth = app.settings.width;
@@ -274,6 +341,8 @@
     const s = app.settings;
     document.body.classList.toggle('light', s.theme === 'light');
     document.body.classList.toggle('laser', s.mode === 'laser');
+    document.body.classList.toggle('lathe', s.mode === 'lathe');
+    ['cnc', 'laser', 'lathe'].forEach((m) => document.body.classList.toggle('mode-' + m, s.mode === m));
     app.theme = Object.assign({}, THEMES[s.theme] || THEMES.dark);
     if (s.mode === 'laser' && s.burnPreview) app.theme.sheet = s.theme === 'light' ? 'rgba(214,180,138,0.75)' : 'rgba(214,180,138,0.55)';
     document.querySelector('meta[name=theme-color]').content = s.theme === 'light' ? '#ffffff' : '#0f172a';
@@ -283,9 +352,26 @@
     $$('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
     applyTheme();
     persistSettings();
-    if (!silent) { reparse(false); view3d.buildTool(); toast(mode === 'laser' ? 'โหมดเลเซอร์: M3/M4 + S = กำลังเลเซอร์' : 'โหมด CNC: จำลองดอกกัดและเนื้อวัสดุ'); }
+    if (!silent) { reparse(false); view3d.buildTool(); toast(modeHint(mode), 3000); }
   }
-  $('#modeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.mode !== app.settings.mode) setMode(b.dataset.mode); });
+  $('#modeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.mode !== app.settings.mode) switchMode(b.dataset.mode); });
+  function modeHint(mode) {
+    return mode === 'laser' ? 'โหมดเลเซอร์: M3/M4 + S = กำลังเลเซอร์' : mode === 'lathe' ? 'โหมดกลึง: แกน X (Ø) / Z รองรับ G71 G70 G76 แบบ Fanuc' : 'โหมด CNC: จำลองดอกกัดและเนื้อวัสดุ';
+  }
+  function switchMode(mode) {
+    const prev = app.settings.mode;
+    setMode(mode, true);
+    // lathe and mill programs are not interchangeable: load an example when switching to/from lathe
+    if ((prev === 'lathe') !== (mode === 'lathe')) {
+      const ex = examplesFor(mode)[0];
+      setCode(ex.make(), ex.name + extFor(mode));
+      view3d.view('iso');
+    } else reparse(false);
+    view3d.buildTool();
+    toast(modeHint(mode), 3000);
+  }
+  function examplesFor(kind) { return kind === 'lathe' ? LatheGCode.examples : Gen.examples[kind]; }
+  function extFor(kind) { return kind === 'laser' ? '.gcode' : '.nc'; }
 
   function persistSettings() { save('settings', app.settings); }
 
@@ -373,6 +459,13 @@
       if (finished || now - lastHmUpdate > 120) { view3d.updateHeightmapMesh(); lastHmUpdate = now; }
       if (!finished) kick();
       if (finished) { const v = $('#volOut'); if (v) v.textContent = (app.heightmap.volumeRemoved() / 1000).toFixed(2) + ' cm³'; }
+    } else if (app.latheSim) {
+      const finished = app.latheSim.carveTo(r.moves, doneIdx, atEnd ? null : pos, 14);
+      app.needCarve = !finished;
+      const now = performance.now();
+      if (finished || now - lastHmUpdate > 120) { view3d.updateLatheMesh(); lastHmUpdate = now; }
+      if (!finished) kick();
+      if (finished) { const v = $('#volOut'); if (v) v.textContent = (app.latheSim.volumeRemoved() / 1000).toFixed(2) + ' cm³'; }
     } else app.needCarve = false;
     const vis2 = app.settings.view !== '3d', vis3 = app.settings.view !== '2d';
     const drawPos = Object.assign({}, pos, { i: atEnd ? r.moves.length : pos.i });
@@ -403,6 +496,24 @@
       else { state = 'cut'; label = m.arc ? 'G2/G3 อาร์ค' : 'G1 กัดงาน'; }
     }
     const d = (v) => (v >= 0 ? ' ' : '') + v.toFixed(3);
+    if (s.mode === 'lathe') {
+      let st2 = 'idle', lb = 'หยุด';
+      if (m) {
+        if (m.dwell) lb = 'หน่วงเวลา';
+        else if (m.rapid) { st2 = 'rapid'; lb = 'G00 เดินเปล่า'; }
+        else if (m.thread) { st2 = 'laser'; lb = 'ตัดเกลียว'; }
+        else { st2 = 'cut'; lb = m.arc ? 'G02/G03 กลึงโค้ง' : 'G01 กลึง'; }
+      }
+      const f = m && !m.rapid && !m.dwell ? (m.perRev ? (+m.fRaw).toFixed(3) + ' /rev' : Math.round(m.fRaw) + ' /min') : '-';
+      $('#dro').innerHTML = '<span class="st ' + st2 + '">' + lb + '</span>' +
+        '<b>X</b><span>' + d(pos.y * 2) + '</span>' +
+        '<b>Z</b><span>' + d(pos.x) + '</span>' +
+        '<b>F</b><span>' + f + '</span>' +
+        '<b>S</b><span>' + (m ? Math.round(m.rpm) + ' rpm' + (m.css ? ' (G96 ' + m.vc + ')' : '') : '-') + '</span>' +
+        '<b>T</b><span>' + (m ? String(m.tool).padStart(2, '0') : '-') + '</span>' +
+        '<b>บรรทัด</b><span>' + (m ? m.line : '-') + '</span>';
+      return;
+    }
     $('#dro').innerHTML =
       '<span class="st ' + state + '">' + label + '</span>' +
       '<b>X</b><span>' + d(pos.x) + '</span>' +
@@ -485,18 +596,19 @@
   });
   $('#btnNew').addEventListener('click', () => {
     if (ta.value.trim() && !confirm('ล้างโค้ดปัจจุบันและเริ่มไฟล์ใหม่?')) return;
-    const laser = app.settings.mode === 'laser';
-    setCode(laser ? '; งานเลเซอร์ใหม่\nG21 G90\nM4 S0\nG0 X0 Y0\n' : '(งาน CNC ใหม่)\nG21 G90 G17\nS10000 M3\nG0 Z5\n', laser ? 'ใหม่.gcode' : 'ใหม่.nc');
+    const laser = app.settings.mode === 'laser', lathe = app.settings.mode === 'lathe';
+    setCode(lathe ? 'O0100 (งานกลึงใหม่)\nG21 G99\nG28 U0 W0\nT0101\nG50 S2500\nG96 S180 M03\nG00 X52 Z2\n'
+      : laser ? '; งานเลเซอร์ใหม่\nG21 G90\nM4 S0\nG0 X0 Y0\n' : '(งาน CNC ใหม่)\nG21 G90 G17\nS10000 M3\nG0 Z5\n', laser ? 'ใหม่.gcode' : 'ใหม่.nc');
     selectTab('code'); if (isNarrow()) setPanel('code');
     ta.focus();
   });
 
   // ---------- examples ----------
   function fillExamples() {
-    for (const kind of ['cnc', 'laser']) {
-      const host = $(kind === 'cnc' ? '#exCnc' : '#exLaser');
+    for (const kind of ['cnc', 'laser', 'lathe']) {
+      const host = $(kind === 'cnc' ? '#exCnc' : kind === 'laser' ? '#exLaser' : '#exLathe');
       host.innerHTML = '';
-      Gen.examples[kind].forEach((ex) => {
+      examplesFor(kind).forEach((ex) => {
         const b = document.createElement('button');
         b.type = 'button'; b.textContent = ex.name;
         b.addEventListener('click', () => {
@@ -506,7 +618,8 @@
           else if (kind === 'cnc' && app.settings.toolType === 'ball' && !ex.tool) { app.settings.toolType = 'flat'; app.settings.toolDia = 6; }
           persistSettings();
           view3d.buildTool();
-          setCode(ex.make(), ex.name + (kind === 'laser' ? '.gcode' : '.nc'));
+          setCode(ex.make(), ex.name + extFor(kind));
+          view3d.view('iso');
           app.t = 0; setPlaying(true);
           if (isNarrow()) setPanel('view');
         });
@@ -531,6 +644,8 @@
     const f = dlgS.querySelector('form');
     for (const el of f.elements) {
       if (!el.name || !(el.name in DEFAULTS)) continue;
+      const fs = el.closest('fieldset');
+      if (fs && getComputedStyle(fs).display === 'none') continue;
       if (el.type === 'checkbox') app.settings[el.name] = el.checked;
       else if (typeof DEFAULTS[el.name] === 'number') { const v = parseFloat(el.value); if (isFinite(v)) app.settings[el.name] = v; }
       else app.settings[el.name] = el.value;
@@ -565,7 +680,7 @@
     } catch (e) { el.textContent = '⚠️ ' + e.message; }
   }
   function openGenerator(shape) {
-    $('#genModeLbl').textContent = app.settings.mode === 'laser' ? '🔥 เลเซอร์' : '⚙️ CNC (ดอก D' + app.settings.toolDia + ')';
+    $('#genModeLbl').textContent = app.settings.mode === 'laser' ? '🔥 เลเซอร์' : app.settings.mode === 'lathe' ? '🔩 กลึง (Fanuc)' : '⚙️ CNC (ดอก D' + app.settings.toolDia + ')';
     if (shape) gf.elements.shape.value = shape;
     genShow(); svgInfo();
     dlgG.showModal();
@@ -580,7 +695,8 @@
       if (rv === 'append' && ta.value.trim()) {
         const base = ta.value.replace(/^\s*M(2|30)\b.*$/gim, '; $&  (ปิดไว้เพื่อต่อท้าย)');
         setCode(base.replace(/\s*$/, '\n') + code, app.fileName, true);
-      } else setCode(code, (gf.elements.shape.value === 'svg' && pendingSvg ? pendingSvg.name.replace(/\.svg$/i, '') : 'shape-' + gf.elements.shape.value) + (app.settings.mode === 'laser' ? '.gcode' : '.nc'));
+      } else if (app.settings.mode === 'lathe') setCode(code, 'เพลาขั้นบันได.nc');
+      else setCode(code, (gf.elements.shape.value === 'svg' && pendingSvg ? pendingSvg.name.replace(/\.svg$/i, '') : 'shape-' + gf.elements.shape.value) + (app.settings.mode === 'laser' ? '.gcode' : '.nc'));
       app.t = 0; setPlaying(true);
       if (isNarrow()) setPanel('view');
       toast('สร้าง G-code แล้ว ' + app.result.stats.lines + ' บรรทัด');
@@ -590,6 +706,17 @@
   function generate() {
     const E = gf.elements;
     const num = (n) => parseFloat(E[n].value) || 0;
+    if (app.settings.mode === 'lathe') {
+      const segs = E.lSegs.value.split(/\n+/).map((l) => l.trim().split(/[\s,xX×]+/).map(parseFloat)).filter((a) => a.length >= 2 && a[0] > 0 && a[1] > 0);
+      if (!segs.length) { toast('กรอกขั้นของเพลาอย่างน้อย 1 ขั้น เช่น "20 15"'); return null; }
+      const D = num('lStockD');
+      if (segs.some((sg) => sg[0] > D)) { toast('มีขั้นที่ใหญ่กว่าชิ้นงานดิบ Ø' + D); return null; }
+      return LatheGCode.shaftProgram({
+        stockD: D, segs, chamfer: num('lChamfer'), doc: num('lDoc'), allowX: num('lAllowX'), allowZ: num('lAllowZ'),
+        roughFeed: num('lRough'), finFeed: num('lFin'), css: num('lCss'), maxRpm: num('lMaxRpm'),
+        face: E.lFace.checked, faceStock: 0.5, part: E.lPart.checked, partW: num('lPartW')
+      });
+    }
     const shape = E.shape.value;
     const ox = num('ox'), oy = num('oy');
     let polys;
@@ -685,8 +812,8 @@
   const savedName = load('fileName', null);
   if (saved && saved.trim()) setCode(saved, savedName || app.fileName);
   else {
-    const ex = Gen.examples[app.settings.mode][0];
-    setCode(ex.make(), ex.name + (app.settings.mode === 'laser' ? '.gcode' : '.nc'));
+    const ex = examplesFor(app.settings.mode)[0];
+    setCode(ex.make(), ex.name + extFor(app.settings.mode));
   }
   view3d.view('iso');
   frame(true);

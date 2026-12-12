@@ -17,6 +17,7 @@
   <div class="seg" id="modeSeg" role="tablist" aria-label="โหมดเครื่อง">
     <button data-mode="cnc" class="on" title="เครื่องกัด CNC">⚙️ CNC</button>
     <button data-mode="laser" title="เครื่องตัด/แกะเลเซอร์">🔥 เลเซอร์</button>
+    <button data-mode="lathe" title="เครื่องกลึง CNC">🔩 กลึง</button>
   </div>
   <nav class="actions">
     <button id="btnNew" title="ไฟล์ใหม่">📄<span>ใหม่</span></button>
@@ -61,7 +62,8 @@
       <div class="vopts">
         <label title="แสดงเส้นเดินเปล่า G0 / เส้นที่เลเซอร์ปิด"><input type="checkbox" id="optRapids" checked> เดินเปล่า</label>
         <label title="วาดเส้นตามขนาดดอก/รอยตัดเลเซอร์ในมุม 2D"><input type="checkbox" id="optWidth"> ความกว้างรอยตัด</label>
-        <label class="cnc-only" title="จำลองการกัดเนื้อวัสดุในมุม 3D"><input type="checkbox" id="optSim" checked> จำลองเนื้อวัสดุ</label>
+        <label class="sim-opt" title="จำลองการตัดเนื้อวัสดุ"><input type="checkbox" id="optSim" checked> จำลองเนื้อวัสดุ</label>
+        <label class="lathe-only" title="ผ่าครึ่งชิ้นงานใน 3D เพื่อดูรูด้านใน"><input type="checkbox" id="optHalf" checked> ผ่าครึ่ง</label>
         <label class="laser-only" title="แสดงผลเหมือนรอยไหม้บนไม้"><input type="checkbox" id="optBurn" checked> รอยไหม้</label>
         <label title="แสดงเส้นทางเดินทูลในมุม 3D"><input type="checkbox" id="optPath" checked> เส้นทาง 3D</label>
       </div>
@@ -114,7 +116,28 @@
         <label>ฟีดเริ่มต้นถ้าไม่มี F (mm/min) <input type="number" name="defaultFeed" min="1" step="10"></label>
         <label>ตำแหน่ง Home Z สำหรับ G28 (mm) <input type="number" name="homeZ" step="1"></label>
       </fieldset>
-      <fieldset>
+      <fieldset class="lathe-only">
+        <legend>เครื่องกลึง</legend>
+        <label>รูปแบบโค้ด <select name="latheDialect"><option value="fanuc">Fanuc (U/W, G71, G90/G92/G94 = รอบกลึง)</option><option value="linuxcnc">LinuxCNC / GRBL (G90/G91, G94/G95)</option></select></label>
+        <label class="chk"><input type="checkbox" name="latheDiam"> ค่า X เป็นเส้นผ่านศูนย์กลาง</label>
+        <label>รอบสปินเดิลสูงสุด (rpm) <input type="number" name="latheMaxRpm" min="1" step="100"></label>
+        <label>ตำแหน่งอ้างอิง G28 X (Ø mm) <input type="number" name="latheHomeX" step="1"></label>
+        <label>ตำแหน่งอ้างอิง G28 Z (mm) <input type="number" name="latheHomeZ" step="1"></label>
+        <label>รัศมีจมูกมีด (mm) <input type="number" name="latheNose" min="0" step="0.1"></label>
+        <label>ขนาดดอกสว่านเริ่มต้น (mm) <input type="number" name="latheDrill" min="0.5" step="0.5"></label>
+        <label style="flex-direction:column;align-items:stretch">ตารางทูล (เลขทูล:ชนิด:ขนาด) – ชนิด turn, groove, part, drill, bore, thread
+          <input type="text" name="latheTools" style="width:100%"></label>
+      </fieldset>
+      <fieldset class="lathe-only">
+        <legend>ชิ้นงานกลึง</legend>
+        <label class="chk"><input type="checkbox" name="stockAuto"> คำนวณขนาดอัตโนมัติจากโค้ด</label>
+        <label>เส้นผ่านศูนย์กลาง (mm) <input type="number" name="latheD" min="0.1" step="0.1"></label>
+        <label>ความยาว (รวมส่วนจับ) (mm) <input type="number" name="latheL" min="0.1" step="0.1"></label>
+        <label>ตำแหน่งหน้างาน Z (mm) <input type="number" name="latheFace" step="0.1"></label>
+        <label>รูเดิม Ø (mm, 0 = ตัน) <input type="number" name="latheBore" min="0" step="0.1"></label>
+        <label>วัสดุ <select name="material"><option value="aluminum">เหล็ก/อะลูมิเนียม</option><option value="wood">ไม้</option><option value="acrylic">พลาสติก</option><option value="foam">ทองเหลือง</option></select></label>
+      </fieldset>
+      <fieldset class="notlathe">
         <legend>ชิ้นงาน / แผ่นวัสดุ</legend>
         <label class="chk"><input type="checkbox" name="stockAuto"> คำนวณขนาดอัตโนมัติจากโค้ด</label>
         <label>มุมซ้ายล่าง X (mm) <input type="number" name="stockX" step="0.1"></label>
@@ -150,6 +173,7 @@
     <h2>ตัวอย่างโปรแกรม</h2>
     <h3>⚙️ CNC</h3><div class="exlist" id="exCnc"></div>
     <h3>🔥 เลเซอร์</h3><div class="exlist" id="exLaser"></div>
+    <h3>🔩 กลึง</h3><div class="exlist" id="exLathe"></div>
     <div class="dlg-btns"><button value="cancel" class="ghost">ปิด</button></div>
   </form>
 </dialog>
@@ -159,7 +183,26 @@
   <form method="dialog" class="dlg" novalidate id="genForm">
     <h2>สร้าง G-code <small id="genModeLbl"></small></h2>
     <div class="grid">
-      <fieldset>
+      <fieldset class="lathe-only">
+        <legend>เพลาขั้นบันได (กลึง)</legend>
+        <label>Ø ชิ้นงานดิบ (mm) <input type="number" name="lStockD" value="50" min="1" step="0.5"></label>
+        <label style="flex-direction:column;align-items:stretch">แต่ละขั้น จากหน้างานเข้าหาหัวจับ: "Ø ยาว" บรรทัดละขั้น
+          <textarea name="lSegs" rows="4" style="width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;font:13px var(--mono)">20 15
+30 20
+40 15</textarea></label>
+        <label>ลบมุม C (mm) <input type="number" name="lChamfer" value="1" min="0" step="0.1"></label>
+        <label>ความลึกกลึงหยาบต่อรอบ (mm) <input type="number" name="lDoc" value="1.5" min="0.05" step="0.1"></label>
+        <label>เผื่อกลึงละเอียด X (Ø mm) <input type="number" name="lAllowX" value="0.4" min="0" step="0.05"></label>
+        <label>เผื่อกลึงละเอียด Z (mm) <input type="number" name="lAllowZ" value="0.1" min="0" step="0.05"></label>
+        <label>ฟีดกลึงหยาบ (mm/rev) <input type="number" name="lRough" value="0.25" min="0.01" step="0.01"></label>
+        <label>ฟีดกลึงละเอียด (mm/rev) <input type="number" name="lFin" value="0.1" min="0.01" step="0.01"></label>
+        <label>ความเร็วตัด G96 (m/min) <input type="number" name="lCss" value="180" min="1"></label>
+        <label>รอบสูงสุด G50 (rpm) <input type="number" name="lMaxRpm" value="2500" min="1"></label>
+        <label class="chk"><input type="checkbox" name="lFace" checked> ปาดหน้า (เผื่อ 0.5 mm)</label>
+        <label class="chk"><input type="checkbox" name="lPart" checked> ตัดขาดเมื่อเสร็จ</label>
+        <label>ความกว้างมีดตัด (mm) <input type="number" name="lPartW" value="3" min="0.5" step="0.5"></label>
+      </fieldset>
+      <fieldset class="notlathe">
         <legend>รูปร่าง</legend>
         <label>แบบ <select name="shape">
           <option value="rect">สี่เหลี่ยม</option><option value="circle">วงกลม</option>
@@ -220,6 +263,7 @@
 <script src="js/three.min.js"></script>
 <script src="js/gcode.js"></script>
 <script src="js/heightmap.js"></script>
+<script src="js/lathe.js"></script>
 <script src="js/view2d.js"></script>
 <script src="js/view3d.js"></script>
 <script src="js/generator.js"></script>

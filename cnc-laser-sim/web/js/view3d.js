@@ -191,9 +191,11 @@
       if (!this.ok) return;
       this.clearGroup(this.stockGroup);
       this.hmMesh = null;
+      this.latheGroup = null; this.chuck = null;
       const s = this.app.settings;
       const box = this.app.getStockBox();
       const w = box.max[0] - box.min[0], h = box.max[1] - box.min[1], d = Math.max(0.1, box.max[2] - box.min[2]);
+      if (s.mode === 'lathe') { this.buildLathe(); return; }
       if (s.mode === 'cnc' && this.app.heightmap && s.simulate) {
         this.buildHeightmapMesh();
         return;
@@ -303,10 +305,11 @@
       this.needsDraw = true;
     }
 
-    buildTool() {
+    buildTool(latheTool) {
       if (!this.ok) return;
       this.clearGroup(this.tool);
       const s = this.app.settings;
+      if (s.mode === 'lathe') { this.buildLatheTool(latheTool || { type: 'turn' }); return; }
       if (s.mode === 'laser') {
         const head = new T.Mesh(new T.CylinderGeometry(4, 4, 14, 24), new T.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 }));
         head.rotation.x = Math.PI / 2; head.position.z = 16;
@@ -369,11 +372,15 @@
       const rapidC = new T.Color(0xf59e0b);
       const travelC = new T.Color(0x64748b);
       const tmp = new T.Color();
+      const lathe = s.mode === 'lathe';
+      const threadC = new T.Color(0xe879f9), turnC = new T.Color(0x22d3ee);
       for (let i = 0; i < n; i++) {
         const m = moves[i];
-        pos.set([m.x0, m.y0, m.z0, m.x1, m.y1, m.z1], i * 6);
+        if (lathe) pos.set([m.x0, 0, m.y0, m.x1, 0, m.y1], i * 6);
+        else pos.set([m.x0, m.y0, m.z0, m.x1, m.y1, m.z1], i * 6);
         let c;
         if (m.rapid) c = rapidC;
+        else if (lathe) c = m.thread ? threadC : turnC;
         else if (laser) {
           if (m.laser) { tmp.setHSL((50 - m.power * 50) / 360, 1, 0.6 - m.power * 0.12); c = tmp; }
           else c = travelC;
@@ -384,7 +391,7 @@
         col.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
         if (!this.showRapids && (m.rapid || (laser && !m.laser))) {
           // collapse hidden segments
-          pos.set([m.x1, m.y1, m.z1], i * 6);
+          pos.set(lathe ? [m.x1, 0, m.y1] : [m.x1, m.y1, m.z1], i * 6);
         }
       }
       const pa = new T.BufferAttribute(pos, 3), ca = new T.BufferAttribute(col, 3);
@@ -395,6 +402,7 @@
       this.ghost.frustumCulled = this.done.frustumCulled = false;
       this.pathGroup.add(this.ghost, this.done);
       this.pathGroup.visible = this.showPath;
+      this.curToolNo = -1;
       this.needsDraw = true;
     }
 
@@ -402,13 +410,17 @@
       if (!this.ok) return;
       const box = this.app.getStockBox();
       let min = box.min.slice(), max = box.max.slice();
-      if (this.result && this.result.moves.length) {
+      if (this.app.settings.mode === 'lathe') {
+        min[0] -= (box.max[1] - box.min[1]) * 0.6; // chuck
+      } else if (this.result && this.result.moves.length) {
         const b = this.result.stats.bounds;
         for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], b.min[k]); max[k] = Math.max(max[k], b.max[k]); }
       }
       this.orbit.target.set((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
       const r = Math.max(5, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
-      this.orbit.dist = r / Math.sin(this.camera.fov * Math.PI / 360) * 1.1;
+      const halfV = this.camera.fov * Math.PI / 360;
+      const halfH = Math.atan(Math.tan(halfV) * this.camera.aspect);
+      this.orbit.dist = r / Math.sin(Math.min(halfV, halfH)) * 1.05;
       this.orbit.update();
     }
 
@@ -418,6 +430,7 @@
       if (name === 'top') o.set(-Math.PI / 2, 0.001);
       else if (name === 'front') o.set(-Math.PI / 2, Math.PI / 2);
       else if (name === 'right') o.set(0, Math.PI / 2);
+      else if (this.app.settings.mode === 'lathe') o.set(-Math.PI / 2 + 0.55, Math.PI / 2.7);
       else o.set(-Math.PI / 3.2, Math.PI / 3.3);
       this.fit();
     }
@@ -429,11 +442,26 @@
         this.done.geometry.setDrawRange(0, pos.i * 2);
         const m = moves[pos.i];
         const a = this.curGeom.attributes.position.array;
-        a[0] = m.x0; a[1] = m.y0; a[2] = m.z0; a[3] = pos.x; a[4] = pos.y; a[5] = pos.z;
+        const lathe = this.app.settings.mode === 'lathe';
+        if (lathe) { a[0] = m.x0; a[1] = 0; a[2] = m.y0; a[3] = pos.x; a[4] = 0; a[5] = pos.y; }
+        else { a[0] = m.x0; a[1] = m.y0; a[2] = m.z0; a[3] = pos.x; a[4] = pos.y; a[5] = pos.z; }
         this.curGeom.attributes.position.needsUpdate = true;
         this.curLine.visible = this.showPath && m.len > 0 && (this.showRapids || !m.rapid);
         this.curLine.material.color.set(m.rapid ? 0xf59e0b : (this.app.settings.mode === 'laser' && m.laser ? 0xffcc66 : 0xffffff));
-        this.tool.position.set(pos.x, pos.y, pos.z);
+        if (lathe) {
+          this.tool.position.set(pos.x, 0, pos.y);
+          if (m.tool !== this.curToolNo) {
+            this.curToolNo = m.tool;
+            const tt = LatheGCode.parseToolTable(this.app.settings.latheTools)[m.tool] || { type: 'turn' };
+            this.buildTool(tt);
+          }
+          if (this.chuck) {
+            const now = performance.now();
+            const dt = this.lastSpin ? Math.min(0.1, (now - this.lastSpin) / 1000) : 0;
+            this.lastSpin = now;
+            if (m.spindle !== 5 && this.app.playing) this.chuck.rotation.x += dt * Math.min(m.rpm || 0, 150) / 60 * Math.PI * 2 * (m.spindle === 4 ? 1 : -1);
+          }
+        } else this.tool.position.set(pos.x, pos.y, pos.z);
         if (this.beam) {
           const on = m.laser && pos.f < 1;
           this.beam.visible = on; this.glow.visible = on;
@@ -448,6 +476,128 @@
         this.curLine.visible = false;
       }
       this.updateHeightmapMesh();
+      this.needsDraw = true;
+    }
+
+    latheMaterial() {
+      const m = this.app.settings.material;
+      const col = m === 'wood' ? 0xc7a77a : m === 'acrylic' ? 0x93c5fd : m === 'foam' ? 0xd4a94a : 0xb8c2cc;
+      return new T.MeshStandardMaterial({ color: col, metalness: m === 'aluminum' ? 0.55 : 0.15, roughness: m === 'aluminum' ? 0.35 : 0.7, side: T.DoubleSide, flatShading: true });
+    }
+
+    buildLathe() {
+      const box = this.app.getStockBox();
+      const R = box.max[1];
+      const zMin = box.min[0];
+      // chuck with three jaws (spins while the spindle runs)
+      const chuck = new T.Group();
+      const Rc = Math.max(R * 1.8, R + 20), Lc = Math.max(20, R * 0.9);
+      const body = new T.Mesh(new T.CylinderGeometry(Rc, Rc, Lc, 48), new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.35 }));
+      body.rotation.z = -Math.PI / 2; body.position.x = zMin - Lc / 2;
+      chuck.add(body);
+      const grip = Math.min(12, Math.max(6, R * 0.5));
+      const jawH = Math.max(6, (Rc - R) * 0.7);
+      for (let k = 0; k < 3; k++) {
+        const jaw = new T.Mesh(new T.BoxGeometry(grip, jawH, Math.max(5, R * 0.45)), new T.MeshStandardMaterial({ color: 0x64748b, metalness: 0.75, roughness: 0.3 }));
+        const a = k * Math.PI * 2 / 3;
+        jaw.position.set(zMin + grip / 2, -Math.sin(a) * (R + jawH / 2), Math.cos(a) * (R + jawH / 2));
+        jaw.rotation.x = a;
+        chuck.add(jaw);
+      }
+      this.chuck = chuck;
+      this.stockGroup.add(chuck);
+      this.latheGroup = new T.Group();
+      this.stockGroup.add(this.latheGroup);
+      this.latheVersion = -1;
+      this.updateLatheMesh(true);
+    }
+
+    updateLatheMesh(force) {
+      if (!this.ok || !this.latheGroup) return;
+      const sim = this.app.latheSim;
+      if (!force && sim && sim.version === this.latheVersion) return;
+      this.latheVersion = sim ? sim.version : -2;
+      this.clearGroup(this.latheGroup);
+      let outer, inner;
+      if (sim) ({ outer, inner } = sim.outline());
+      else {
+        const box = this.app.getStockBox(), ls = this.app.getLatheStock();
+        outer = [[box.min[0], box.max[1]], [box.max[0], box.max[1]]];
+        inner = [[box.min[0], (ls.bore || 0) / 2], [box.max[0], (ls.bore || 0) / 2]];
+      }
+      // closed section loop (z, r): along outer then back along inner
+      const loop = outer.concat(inner.slice().reverse());
+      const pts = [];
+      for (const p of loop) {
+        const q = new T.Vector2(Math.max(0, p[1]), p[0]);
+        const last = pts[pts.length - 1];
+        if (!last || Math.abs(last.x - q.x) > 1e-5 || Math.abs(last.y - q.y) > 1e-5) pts.push(q);
+      }
+      if (pts.length < 3) return;
+      pts.push(pts[0].clone());
+      const half = this.app.settings.halfSection;
+      const geo = new T.LatheGeometry(pts, 96, half ? Math.PI / 2 : 0, half ? Math.PI * 1.5 : Math.PI * 2);
+      const mesh = new T.Mesh(geo, this.latheMaterial());
+      mesh.rotation.z = -Math.PI / 2;
+      this.latheGroup.add(mesh);
+      if (half) {
+        // section caps on the two cut planes
+        try {
+          const shape = new T.Shape(loop.map((p) => new T.Vector2(p[0], Math.max(0, p[1]))));
+          const sg = new T.ShapeGeometry(shape);
+          const capMat = new T.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.2, roughness: 0.6, side: T.DoubleSide });
+          const c1 = new T.Mesh(sg, capMat); c1.rotation.x = Math.PI / 2;
+          const c2 = new T.Mesh(sg, capMat); c2.scale.y = -1;
+          this.latheGroup.add(c1, c2);
+        } catch (e) { /* triangulation failed: skip caps */ }
+      }
+      this.needsDraw = true;
+    }
+
+    buildLatheTool(tt) {
+      const box = this.app.getStockBox();
+      const k = Math.max(2.5, Math.min(8, (box.max[1] - box.min[1]) * 0.08));
+      const insertMat = new T.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.4, roughness: 0.4 });
+      const holderMat = new T.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 });
+      const ext = (ptsUV, depth, mat) => {
+        const sh = new T.Shape(ptsUV.map((p) => new T.Vector2(p[0], p[1])));
+        const g = new T.ExtrudeGeometry(sh, { depth, bevelEnabled: false });
+        g.translate(0, 0, -depth / 2);
+        const m = new T.Mesh(g, mat);
+        m.rotation.x = Math.PI / 2; // shape (u,v) -> world (x,z)
+        return m;
+      };
+      const type = tt.type;
+      if (type === 'drill') {
+        const r = (tt.size || this.app.settings.latheDrill) / 2;
+        const L = Math.max(60, r * 8);
+        const tip = new T.Mesh(new T.ConeGeometry(r, r * 0.6, 24), new T.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.25 }));
+        tip.rotation.z = Math.PI / 2; tip.position.x = r * 0.3;
+        const body = new T.Mesh(new T.CylinderGeometry(r, r, L, 24), new T.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.25 }));
+        body.rotation.z = Math.PI / 2; body.position.x = r * 0.6 + L / 2;
+        this.tool.add(tip, body);
+      } else if (type === 'bore') {
+        const bar = new T.Mesh(new T.CylinderGeometry(k * 0.6, k * 0.6, k * 14, 20), holderMat);
+        bar.rotation.z = Math.PI / 2; bar.position.set(k * 7.5, 0, -k * 0.7);
+        this.tool.add(bar, ext([[0, 0], [k * 0.8, -k * 0.5], [k * 1.4, -k * 0.5], [k * 1.4, k * 0.1]], k * 0.5, insertMat));
+      } else if (type === 'groove' || type === 'part') {
+        const w = Math.max(0.5, tt.size || 3);
+        this.tool.add(ext([[0, 0], [w, 0], [w, k * 1.5], [0, k * 1.5]], w * 0.9, insertMat));
+        const blade = new T.Mesh(new T.BoxGeometry(w * 0.9, w * 0.8, k * 6), holderMat);
+        blade.position.set(w / 2, 0, k * 1.5 + k * 3);
+        this.tool.add(blade);
+      } else if (type === 'thread') {
+        this.tool.add(ext([[0, 0], [k * 0.5, k * 0.87], [-k * 0.5, k * 0.87]], k * 0.4, insertMat));
+        const sh = new T.Mesh(new T.BoxGeometry(k * 1.2, k * 1.2, k * 6), holderMat);
+        sh.position.set(0, 0, k * 0.87 + k * 3);
+        this.tool.add(sh);
+      } else {
+        this.tool.add(ext([[0, 0], [k * 0.35, k], [k * 1.4, k * 1.2], [k * 1.0, k * 0.2]], k * 0.45, insertMat));
+        const sh = new T.Mesh(new T.BoxGeometry(k * 1.6, k * 1.6, k * 8), holderMat);
+        sh.position.set(k * 1.6, 0, k * 1.1 + k * 4);
+        this.tool.add(sh);
+      }
+      this.beam = this.glow = null;
       this.needsDraw = true;
     }
 

@@ -59,7 +59,11 @@
     fit() {
       const s = this.app.getStockBox();
       let minX = s.min[0], minY = s.min[1], maxX = s.max[0], maxY = s.max[1];
-      if (this.result && this.result.moves.length) {
+      if (this.app.settings.mode === 'lathe') {
+        const b = this.result ? this.result.stats.cutBounds : null;
+        if (b && isFinite(b.min[0])) { minX = Math.min(minX, b.min[0]); maxX = Math.max(maxX, b.max[0] + 5); }
+        minX -= (maxY - minY) * 0.35; // chuck
+      } else if (this.result && this.result.moves.length) {
         const b = this.result.stats.bounds;
         minX = Math.min(minX, b.min[0]); minY = Math.min(minY, b.min[1]);
         maxX = Math.max(maxX, b.max[0]); maxY = Math.max(maxY, b.max[1]);
@@ -159,8 +163,9 @@
       for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) {
         ctx.fillText(fmt(x), this.ox + x * s + 3, this.h - 4);
       }
+      const lathe = this.app.settings.mode === 'lathe';
       for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) {
-        ctx.fillText(fmt(y), 3, this.oy - y * s - 3);
+        ctx.fillText(lathe ? (Math.abs(y) < 1e-9 ? '0' : 'Ø' + fmt(Math.abs(y) * 2)) : fmt(y), 3, this.oy - y * s - 3);
       }
       // axes
       ctx.lineWidth = 1.5;
@@ -168,8 +173,12 @@
       ctx.beginPath(); ctx.moveTo(this.ox, this.oy); ctx.lineTo(this.ox + 40, this.oy); ctx.stroke();
       ctx.strokeStyle = 'rgba(34,197,94,.8)';
       ctx.beginPath(); ctx.moveTo(this.ox, this.oy); ctx.lineTo(this.ox, this.oy - 40); ctx.stroke();
-      ctx.fillStyle = 'rgba(239,68,68,.9)'; ctx.fillText('X', this.ox + 43, this.oy + 4);
-      ctx.fillStyle = 'rgba(34,197,94,.9)'; ctx.fillText('Y', this.ox - 3, this.oy - 44);
+      ctx.fillStyle = 'rgba(239,68,68,.9)'; ctx.fillText(lathe ? 'Z' : 'X', this.ox + 43, this.oy + 4);
+      ctx.fillStyle = 'rgba(34,197,94,.9)'; ctx.fillText(lathe ? 'X' : 'Y', this.ox - 3, this.oy - 44);
+      if (lathe) {
+        ctx.strokeStyle = 'rgba(148,163,184,0.6)'; ctx.lineWidth = 1; ctx.setLineDash([14, 4, 3, 4]);
+        ctx.beginPath(); ctx.moveTo(0, this.oy + 0.5); ctx.lineTo(this.w, this.oy + 0.5); ctx.stroke(); ctx.setLineDash([]);
+      }
     }
 
     drawStock(ctx) {
@@ -189,6 +198,7 @@
       const app = this.app;
       const laser = app.settings.mode === 'laser';
       if (m.rapid) return done ? 'rapidDone' : 'rapid';
+      if (app.settings.mode === 'lathe') return m.thread ? (done ? 'TH' : 'th') : (done ? 'LT' : 'lt');
       if (laser) {
         if (!m.laser) return done ? 'travelDone' : 'travel';
         const p = Math.round(m.power * 10);
@@ -216,6 +226,8 @@
         ctx.strokeStyle = key === 'travel' ? th.rapid : th.rapidDone;
         ctx.lineWidth = 1; ctx.setLineDash([2, 3]); return;
       }
+      if (key === 'TH' || key === 'th') { ctx.strokeStyle = key === 'TH' ? '#e879f9' : 'rgba(232,121,249,0.35)'; ctx.lineWidth = key === 'TH' ? 1.6 : 1; return; }
+      if (key === 'LT' || key === 'lt') { ctx.strokeStyle = key === 'LT' ? '#22d3ee' : 'rgba(34,211,238,0.3)'; ctx.lineWidth = key === 'LT' ? 1.6 : 1; return; }
       const kind = key[0];
       const v = parseInt(key.slice(1), 10);
       if (kind === 'l' || kind === 'L') {
@@ -274,7 +286,7 @@
       ctx.fillStyle = this.app.theme.bg2d;
       ctx.fillRect(0, 0, this.w, this.h);
       this.drawGrid(ctx);
-      this.drawStock(ctx);
+      if (this.app.settings.mode !== 'lathe') this.drawStock(ctx);
       if (this.result) {
         const b = this.result.stats.cutBounds;
         this.zRange = [b.min[2], b.max[2]];
@@ -292,6 +304,7 @@
       const ctx = this.ctx;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(this.base, 0, 0);
+      if (this.app.settings.mode === 'lathe') { ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.drawLatheProfile(ctx); ctx.setTransform(1, 0, 0, 1, 0, 0); }
       if (this.result && pos) {
         const target = pos.i < 0 ? 0 : pos.i;
         const pctx = this.prog.getContext('2d');
@@ -322,8 +335,69 @@
       this.needsDraw = false;
     }
 
+    drawLatheProfile(ctx) {
+      const sim = this.app.latheSim;
+      const box = this.app.getStockBox();
+      let outer, inner;
+      if (sim) ({ outer, inner } = sim.outline());
+      else {
+        const ls = this.app.getLatheStock();
+        outer = [[box.min[0], box.max[1]], [box.max[0], box.max[1]]];
+        inner = [[box.min[0], (ls.bore || 0) / 2], [box.max[0], (ls.bore || 0) / 2]];
+      }
+      const th = this.app.theme;
+      const light = this.app.settings.theme === 'light';
+      for (const sgn of [1, -1]) {
+        ctx.beginPath();
+        outer.forEach((p, i) => { const sx = this.ox + p[0] * this.scale, sy = this.oy - sgn * p[1] * this.scale; i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+        for (let i = inner.length - 1; i >= 0; i--) { const p = inner[i]; ctx.lineTo(this.ox + p[0] * this.scale, this.oy - sgn * p[1] * this.scale); }
+        ctx.closePath();
+        ctx.fillStyle = sgn > 0 ? (light ? 'rgba(100,116,139,0.45)' : 'rgba(148,163,184,0.42)') : (light ? 'rgba(100,116,139,0.25)' : 'rgba(148,163,184,0.22)');
+        ctx.fill();
+        ctx.strokeStyle = light ? 'rgba(51,65,85,0.9)' : 'rgba(203,213,225,0.85)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      // chuck jaws
+      const jz = box.min[0], R = box.max[1];
+      const jw = Math.max(8, R * 0.5) * this.scale, jh = Math.max(6, R * 0.45) * this.scale;
+      ctx.fillStyle = light ? 'rgba(71,85,105,0.85)' : 'rgba(71,85,105,0.9)';
+      for (const sgn of [1, -1]) {
+        const x = this.ox + jz * this.scale - jw * 0.15, y = this.oy - sgn * R * this.scale;
+        ctx.fillRect(x - jw * 0.85, sgn > 0 ? y - jh : y, jw, jh);
+      }
+      ctx.fillRect(this.ox + jz * this.scale - jw - 6, this.oy - (R * this.scale + jh * 1.2), 6, 2 * (R * this.scale + jh * 1.2));
+      void th;
+    }
+
     drawTool(ctx, pos, m) {
       const [sx, sy] = this.worldToScreen(pos.x, pos.y);
+      if (this.app.settings.mode === 'lathe') {
+        const tool = this.app.latheSim ? this.app.latheSim.toolOf(m ? m.tool : 0) : { type: 'turn' };
+        const k = Math.max(6, Math.min(40, 6 * this.scale));
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.fillStyle = 'rgba(250,204,21,0.85)'; ctx.strokeStyle = '#78350f'; ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (tool.type === 'drill' || (Math.abs(pos.y) < 0.3 && m && Math.abs(m.x1 - m.x0) > Math.abs(m.y1 - m.y0))) {
+          const r = Math.max(3, ((tool.size || this.app.settings.latheDrill) / 2) * this.scale);
+          ctx.moveTo(0, 0); ctx.lineTo(r * 0.6, -r); ctx.lineTo(k * 4, -r); ctx.lineTo(k * 4, r); ctx.lineTo(r * 0.6, r); ctx.closePath();
+        } else if (tool.type === 'groove' || tool.type === 'part') {
+          const w = Math.max(3, (tool.size || 3) * this.scale);
+          ctx.rect(0, -k * 2.5, w, k * 2.5);
+        } else if (tool.type === 'bore') {
+          ctx.moveTo(0, 0); ctx.lineTo(k * 0.8, k * 0.6); ctx.lineTo(k * 4, k * 0.6); ctx.lineTo(k * 4, -k * 0.3); ctx.lineTo(k * 0.5, -k * 0.3); ctx.closePath();
+        } else if (m && m.thread) {
+          ctx.moveTo(0, 0); ctx.lineTo(-k * 0.35, -k * 0.6); ctx.lineTo(-k * 0.35, -k * 2.5); ctx.lineTo(k * 0.35, -k * 2.5); ctx.lineTo(k * 0.35, -k * 0.6); ctx.closePath();
+        } else {
+          ctx.moveTo(0, 0); ctx.lineTo(k * 0.35, -k * 1.0); ctx.lineTo(k * 1.4, -k * 1.2); ctx.lineTo(k * 1.0, -k * 0.2); ctx.closePath();
+          ctx.moveTo(k * 0.6, -k * 1.1); ctx.lineTo(k * 1.6, -k * 3); ctx.lineTo(k * 2.6, -k * 3); ctx.lineTo(k * 1.4, -k * 1.2);
+        }
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+        return;
+      }
       const laser = this.app.settings.mode === 'laser';
       if (laser) {
         const on = m && m.laser && pos.f < 1;
