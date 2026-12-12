@@ -5531,7 +5531,7 @@ void main() {
       let tool = this.toolOf(m.tool);
       if (tool.type === 'turn' && Math.max(Math.abs(r0), Math.abs(r1)) < 0.3 && Math.abs(z1 - z0) > Math.abs(r1 - r0)) tool = { type: 'drill', size: 0 };
       const thread = m.thread ? { lead: m.fRaw || 1 } : null;
-      if (thread && Math.abs(z1 - z0) >= thread.lead) {
+      if (thread && Math.abs(z1 - z0) > 1e-6) { // (also while the pass is still shorter than one lead)
         // one V every lead from the start of the pass, so every pass lands in the same grooves
         const lz = Math.abs(z1 - z0), k1 = Math.floor(lz / thread.lead + 1e-6);
         let tch = false;
