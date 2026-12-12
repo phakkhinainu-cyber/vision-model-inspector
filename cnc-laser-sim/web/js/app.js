@@ -20,7 +20,7 @@
     latheTools: '1:turn, 2:turn, 3:groove:3, 4:drill:20, 5:bore, 6:thread',
     partOnly: false, orbitMode: 'free',
     materials: { cnc: { key: 'wood', color: '' }, laser: { key: 'plywood', color: '' }, lathe: { key: 'steel', color: '' } },
-    laserParts: false, settingsVersion: 3
+    laserSep: 'lift', quality: 'auto', settingsVersion: 3
   };
 
   const THEMES = {
@@ -212,7 +212,7 @@
   function rebuildSim() {
     const s = app.settings;
     if (s.mode === 'cnc' && s.simulate && app.result && app.result.moves.length) {
-      app.heightmap = new Heightmap(app.getStockBox(), s.simRes, { dia: s.toolDia, type: s.toolType, angle: s.vAngle });
+      app.heightmap = new Heightmap(app.getStockBox(), s.quality === 'fast' ? Math.min(s.simRes, 240) : s.simRes, { dia: s.toolDia, type: s.toolType, angle: s.vAngle });
     } else app.heightmap = null;
     if (s.mode === 'lathe' && s.simulate && app.result) {
       app.latheSim = LatheGCode.makeSim(app.getLatheStock(), {
@@ -220,7 +220,7 @@
       });
     } else app.latheSim = null;
     if (s.mode === 'laser' && s.simulate && app.result && app.result.moves.length) {
-      app.laserSim = new LaserSim(app.getStockBox(), { kerf: s.kerf, watt: s.laserWatt, maxS: s.laserMaxS, thickness: s.sheetT, mat: app.getMaterial() });
+      app.laserSim = new LaserSim(app.getStockBox(), { kerf: s.kerf, watt: s.laserWatt, maxS: s.laserMaxS, thickness: s.sheetT, mat: app.getMaterial(), gridMax: s.quality === 'fast' ? 400 : 560 });
     } else app.laserSim = null;
     view3d.buildStock();
   }
@@ -354,7 +354,9 @@
   bindOpt('#optRapids', 'rapids', () => { view2d.showRapids = view3d.showRapids = app.settings.rapids; view2d.invalidate(); if (app.result) view3d.setResult(app.result); });
   bindOpt('#optWidth', 'width', () => { view2d.showToolWidth = app.settings.width; view2d.invalidate(); });
   bindOpt('#optSim', 'simulate', () => { rebuildSim(); if (app.result) view3d.setResult(app.result); view2d.invalidate(); renderStats(); });
-  bindOpt('#optParts', 'laserParts', () => { view3d.updateLaserMesh(); view2d.invalidate(); });
+  const optSep = $('#optSep');
+  optSep.value = app.settings.laserSep || 'lift';
+  optSep.addEventListener('change', () => { app.settings.laserSep = optSep.value; persistSettings(); frame(true); });
 
   // ---------- part-only view, rotation, section ----------
   const btnPart = $('#btnPartOnly');
@@ -693,36 +695,48 @@
     const doneIdx = atEnd ? r.moves.length : pos.i;
     // heightmap carving (budgeted)
     if (app.heightmap) {
-      const finished = app.heightmap.carveTo(r.moves, doneIdx, atEnd ? null : pos, 14);
+      const finished = app.heightmap.carveTo(r.moves, doneIdx, atEnd ? null : pos, 8);
       app.needCarve = !finished;
       const now = performance.now();
       if (finished || now - lastHmUpdate > 120) { view3d.updateHeightmapMesh(); lastHmUpdate = now; }
       if (!finished) kick();
       if (finished) { const v = $('#volOut'); if (v) v.textContent = (app.heightmap.volumeRemoved() / 1000).toFixed(2) + ' cm³'; }
     } else if (app.latheSim) {
-      const finished = app.latheSim.carveTo(r.moves, doneIdx, atEnd ? null : pos, 14);
+      const finished = app.latheSim.carveTo(r.moves, doneIdx, atEnd ? null : pos, 8);
       app.needCarve = !finished;
       const now = performance.now();
       if (finished || now - lastHmUpdate > 120) { view3d.updateLatheMesh(); lastHmUpdate = now; }
       if (!finished) kick();
       if (finished) { const v = $('#volOut'); if (v) v.textContent = (app.latheSim.volumeRemoved() / 1000).toFixed(2) + ' cm³'; }
     } else if (app.laserSim) {
-      const finished = app.laserSim.carveTo(r.moves, doneIdx, atEnd ? null : pos, 14);
+      const sim = app.laserSim;
+      const finished = sim.carveTo(r.moves, doneIdx, atEnd ? null : pos, 8);
       app.needCarve = !finished;
       const now = performance.now();
-      if (finished || now - lastHmUpdate > 150) { view3d.updateLaserMesh(); lastHmUpdate = now; }
       if (!finished) kick();
-      if (finished) {
-        const v = $('#partsOut');
-        if (v && app.laserSim.statVersion !== app.laserSim.version) {
-          app.laserSim.statVersion = app.laserSim.version;
-          let thr = 0; const E = app.laserSim.E, lim = app.laserSim.cutLimit;
-          for (let i = 0; i < E.length; i++) if (E[i] >= lim) thr++;
-          const n = app.laserSim.classify().count;
-          v.textContent = thr ? n + ' ชิ้น' : 'ยังไม่ทะลุ';
-          const hint = $('#cutHint');
-          if (hint) hint.textContent = thr ? '' : 'ต้องใช้พลังงาน ≥ ' + lim.toFixed(1) + ' J/mm (เพิ่มกำลัง/รอบ หรือลดความเร็ว)';
-        }
+      // when the job is complete, cut-free pieces come out of the sheet
+      let sep = null;
+      if (finished && atEnd && app.settings.laserSep !== 'inplace') {
+        const pc = sim.classify();
+        if (pc.count > 0) sep = app.settings.laserSep;
+      }
+      app.laserSeparated = sep;
+      view3d.setLaserSeparated(sep);
+      if (finished || now - lastHmUpdate > 200) { view3d.updateLaserMesh(); lastHmUpdate = now; }
+      if (finished && atEnd && sim.statVersion !== sim.version) {
+        sim.statVersion = sim.version;
+        let thr = 0; const E = sim.E, lim = sim.cutLimit;
+        for (let i = 0; i < E.length; i++) if (E[i] >= lim) thr++;
+        const n = sim.classify().count;
+        const v = $('#partsOut'), hint = $('#cutHint');
+        if (v) v.textContent = thr ? n + ' ชิ้น' : 'ยังไม่ทะลุ';
+        const need = 'ต้องใช้พลังงาน ≥ ' + lim.toFixed(1) + ' J/mm (= กำลังจริง W × 60 ÷ ความเร็ว F × จำนวนรอบ)';
+        if (hint) hint.textContent = thr ? (n ? '' : 'ตัดทะลุบางส่วน แต่ยังไม่มีชิ้นที่ขาดออกครบรอบ') : need;
+        if (!thr) {
+          let maxE = 0; for (let i = 0; i < E.length; i++) if (E[i] > maxE) maxE = E[i];
+          toast('เลเซอร์ยังตัดไม่ทะลุ ' + app.getMaterial().name + ' ' + app.settings.sheetT + ' mm: ได้ ' + maxE.toFixed(1) + ' / ' + need +
+            ' – เพิ่มกำลัง/จำนวนรอบ ลดความเร็ว หรือตรวจ "กำลังเลเซอร์ (วัตต์)" และ "ค่า S สูงสุด" ในตั้งค่า', 7000);
+        } else if (!n) toast('ตัดทะลุแล้วแต่ยังไม่มีชิ้นที่ขาดครบรอบ – เส้นตัดอาจยังไม่ปิด', 5000);
       }
     } else app.needCarve = false;
     const vis2 = app.settings.view !== '3d', vis3 = app.settings.view !== '2d';
@@ -910,6 +924,7 @@
     }
     persistSettings();
     applyTheme();
+    if (view3d.ok) view3d.applyQuality();
     view3d.buildTool();
     reparse(true);
     toast('บันทึกการตั้งค่าแล้ว');

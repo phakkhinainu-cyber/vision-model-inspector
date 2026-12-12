@@ -148,19 +148,24 @@
       this.container = container;
       this.app = app;
       this.ok = false;
+      const q = app.settings.quality || 'auto';
+      this.maxDpr = Math.min(window.devicePixelRatio || 1, 2);
       try {
-        this.renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+        // MSAA is costly on tablets; at high pixel density it is hardly visible
+        this.renderer = new T.WebGLRenderer({ antialias: q === 'high' || (q === 'auto' && this.maxDpr < 1.5), powerPreference: 'high-performance' });
       } catch (e) {
         container.innerHTML = '<div class="nogl">อุปกรณ์นี้ไม่รองรับ WebGL – ใช้มุมมอง 2D แทน</div>';
         return;
       }
       this.ok = true;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.applyQuality();
+      this.renderer.setPixelRatio(this.idleDpr);
+      this.curDpr = this.idleDpr;
       container.appendChild(this.renderer.domElement);
       this.scene = new T.Scene();
       this.camera = new T.PerspectiveCamera(45, 1, 0.1, 10000);
       this.camera.up.set(0, 0, 1);
-      this.orbit = new Orbit(this.camera, this.renderer.domElement, () => { this.needsDraw = true; if (this.app.requestRedraw) this.app.requestRedraw(); });
+      this.orbit = new Orbit(this.camera, this.renderer.domElement, () => { this.needsDraw = true; this.markActive(); if (this.app.requestRedraw) this.app.requestRedraw(); });
 
       try {
         // soft studio-like environment so metal parts reflect light
@@ -221,6 +226,7 @@
       const r = this.container.getBoundingClientRect();
       const w = Math.max(1, r.width), h = Math.max(1, r.height);
       this.renderer.setSize(w, h, false);
+      this.frames = 0;
       this.renderer.domElement.style.width = w + 'px';
       this.renderer.domElement.style.height = h + 'px';
       this.camera.aspect = w / h;
@@ -277,7 +283,7 @@
       if (!this.ok) return;
       this.clearGroup(this.stockGroup);
       this.hmMesh = null;
-      this.latheGroup = null; this.chuck = null; this.laserTex = null; this.laserGroup = null;
+      this.latheGroup = null; this.chuck = null; this.laserAll = null; this.laserSepGroups = null; this.laserSepKey = null; this.anim = null; this.animating = false;
       const s = this.app.settings;
       const box = this.app.getStockBox();
       const w = box.max[0] - box.min[0], h = box.max[1] - box.min[1], d = Math.max(0.1, box.max[2] - box.min[2]);
@@ -291,10 +297,10 @@
       const laser = s.mode === 'laser';
       const pm = this.app.getMaterial();
       const geo = new T.BoxGeometry(w, h, d);
-      const mat = new T.MeshStandardMaterial({
+      const mat = this.surfaceMaterial({
         color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough,
         transparent: true, opacity: laser ? 0.9 : 0.4, depthWrite: !(!laser), side: T.FrontSide
-      });
+      }, pm);
       const mesh = new T.Mesh(geo, mat);
       mesh.position.set(box.min[0] + w / 2, box.min[1] + h / 2, box.min[2] + d / 2);
       this.stockGroup.add(mesh);
@@ -357,9 +363,11 @@
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
       geo.setAttribute('color', new T.BufferAttribute(col, 3));
       geo.setIndex(idx);
+      geo.setAttribute('normal', new T.BufferAttribute(new Float32Array(nv * 3), 3));
+      this.hmFirst = true;
       const pmat = this.app.getMaterial();
-      const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: pmat.rough, metalness: pmat.metal, side: T.FrontSide, flatShading: false,
-        transparent: pmat.opacity < 1, opacity: pmat.opacity });
+      const mat = this.surfaceMaterial({ vertexColors: true, roughness: pmat.rough, metalness: pmat.metal, side: T.FrontSide,
+        transparent: pmat.opacity < 1, opacity: pmat.opacity }, pmat);
       this.hmMesh = new T.Mesh(geo, mat);
       this.stockGroup.add(this.hmMesh);
       this.hmVersion = -1;
@@ -370,52 +378,83 @@
     updateHeightmapMesh() {
       if (!this.ok) return;
       const hm = this.app.heightmap;
-      if (!this.hmMesh || !hm || this.hmVersion === hm.version) return;
-      this.hmVersion = hm.version;
+      if (!this.hmMesh || !hm) return;
+      const pmKey = this.app.getMaterial().color;
+      if (this.hmMatKey !== pmKey) { this.hmMatKey = pmKey; hm.dirty.d3 = 'all'; }
+      const d = hm.takeDirty('d3');
+      if (!d) return;
       const geo = this.hmMesh.geometry;
-      const pos = geo.attributes.position.array, col = geo.attributes.color.array;
-      const n = hm.nx * hm.ny;
+      const pa = geo.attributes.position, ca = geo.attributes.color, na = geo.attributes.normal;
+      const pos = pa.array, col = ca.array, nor = na.array;
+      const nx = hm.nx, ny = hm.ny, n = nx * ny, H = hm.h;
+      const full = d === 'all' || this.hmFirst;
+      // changed cells + 2 (display smoothing and normals reach two cells out)
+      const i0 = full ? 0 : Math.max(0, d[0] - 2), j0 = full ? 0 : Math.max(0, d[1] - 2);
+      const i1 = full ? nx - 1 : Math.min(nx - 1, d[2] + 2), j1 = full ? ny - 1 : Math.min(ny - 1, d[3] + 2);
+      if (i1 < i0 || j1 < j0) return;
       const range = Math.max(0.001, hm.top - hm.bottom);
       const pm = this.app.getMaterial();
-      const base = pm.rgb, cut = pm.cutRgb;
-      // vertex colours are linear in three.js: convert the sRGB material colours
       const lin = (c) => c.map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
-      const B = lin(base), C = lin(cut);
+      const B = lin(pm.rgb), C = lin(pm.cutRgb);
       if (!this.hmGrain || this.hmGrain.length !== n || this.hmGrainKey !== pm.key + pm.grain) {
         this.hmGrain = new Float32Array(n);
         this.hmGrainKey = pm.key + pm.grain;
         if (pm.grain) for (let i = 0; i < n; i++) this.hmGrain[i] = Materials.grain(pos[i * 3], pos[i * 3 + 1]) * pm.grain;
       }
-      // light 3x3 smoothing of the displayed surface hides the grid stair-steps on curved walls
-      const H = hm.h, nx = hm.nx, ny = hm.ny;
-      for (let i = 0; i < n; i++) {
-        const z = H[i];
-        const ix = i % nx, iy = (i - ix) / nx;
-        let zd = z;
-        if (ix > 0 && iy > 0 && ix < nx - 1 && iy < ny - 1) {
-          zd = (4 * z + 2 * (H[i - 1] + H[i + 1] + H[i - nx] + H[i + nx]) + H[i - nx - 1] + H[i - nx + 1] + H[i + nx - 1] + H[i + nx + 1]) / 16;
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const c = j * nx + i;
+          const z = H[c];
+          let zd = z;
+          // light smoothing of the displayed surface hides grid stair-steps on curved walls
+          if (i > 0 && j > 0 && i < nx - 1 && j < ny - 1) {
+            zd = (4 * z + 2 * (H[c - 1] + H[c + 1] + H[c - nx] + H[c + nx]) + H[c - nx - 1] + H[c - nx + 1] + H[c + nx - 1] + H[c + nx + 1]) / 16;
+          }
+          pos[c * 3 + 2] = zd;
+          const t = (hm.top - z) / range;
+          const g = 1 + this.hmGrain[c];
+          if (t < 0.0005) { col[c * 3] = B[0] * g; col[c * 3 + 1] = B[1] * g; col[c * 3 + 2] = B[2] * g; continue; }
+          const shade = (1 - 0.3 * t) * (1 + this.hmGrain[c] * 0.5);
+          col[c * 3] = C[0] * shade; col[c * 3 + 1] = C[1] * shade; col[c * 3 + 2] = C[2] * shade;
+          if (z <= hm.bottom + 1e-4) { col[c * 3] *= 0.25; col[c * 3 + 1] *= 0.25; col[c * 3 + 2] *= 0.25; }
         }
-        pos[i * 3 + 2] = zd;
-        const t = (hm.top - z) / range;
-        const g = 1 + this.hmGrain[i];
-        if (t < 0.0005) { col[i * 3] = B[0] * g; col[i * 3 + 1] = B[1] * g; col[i * 3 + 2] = B[2] * g; continue; }
-        // machined surface: cut colour, slightly darker deeper down (less light reaches it)
-        const shade = (1 - 0.3 * t) * (1 + this.hmGrain[i] * 0.5);
-        col[i * 3] = C[0] * shade; col[i * 3 + 1] = C[1] * shade; col[i * 3 + 2] = C[2] * shade;
-        if (z <= hm.bottom + 1e-4) { col[i * 3] *= 0.25; col[i * 3 + 1] *= 0.25; col[i * 3 + 2] *= 0.25; }
       }
       const wb = n;
+      let wallsChanged = false;
       for (let w = 0; w < this.wallMap.length; w++) {
+        const cell = this.wallMap[w];
+        const ci = cell % nx, cj = (cell - ci) / nx;
+        if (!full && (ci < i0 || ci > i1 || cj < j0 || cj > j1)) continue;
         const vt = wb + w * 2;
-        pos[vt * 3 + 2] = hm.h[this.wallMap[w]];
-        const c = B;
-        col[vt * 3] = c[0] * 0.92; col[vt * 3 + 1] = c[1] * 0.92; col[vt * 3 + 2] = c[2] * 0.92;
-        col[vt * 3 + 3] = c[0] * 0.8; col[vt * 3 + 4] = c[1] * 0.8; col[vt * 3 + 5] = c[2] * 0.8;
+        pos[vt * 3 + 2] = H[cell];
+        if (full) {
+          col[vt * 3] = B[0] * 0.92; col[vt * 3 + 1] = B[1] * 0.92; col[vt * 3 + 2] = B[2] * 0.92;
+          col[vt * 3 + 3] = B[0] * 0.8; col[vt * 3 + 4] = B[1] * 0.8; col[vt * 3 + 5] = B[2] * 0.8;
+        }
+        wallsChanged = true;
       }
-      geo.attributes.position.needsUpdate = true;
-      geo.attributes.color.needsUpdate = true;
-      geo.computeVertexNormals();
-      geo.computeBoundingSphere();
+      if (full) { geo.computeVertexNormals(); this.hmFirst = false; }
+      // surface normals straight from the height field (cheap, only the changed area)
+      const sx = (hm.box.max[0] - hm.box.min[0]) / (nx - 1), sy = (hm.box.max[1] - hm.box.min[1]) / (ny - 1);
+      for (let j = j0; j <= j1; j++) {
+        const ja = Math.max(0, j - 1), jb = Math.min(ny - 1, j + 1);
+        for (let i = i0; i <= i1; i++) {
+          const ia = Math.max(0, i - 1), ib = Math.min(nx - 1, i + 1);
+          const dzdx = (pos[(j * nx + ib) * 3 + 2] - pos[(j * nx + ia) * 3 + 2]) / ((ib - ia) * sx);
+          const dzdy = (pos[(jb * nx + i) * 3 + 2] - pos[(ja * nx + i) * 3 + 2]) / ((jb - ja) * sy);
+          const l = Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1);
+          const c = (j * nx + i) * 3;
+          nor[c] = -dzdx / l; nor[c + 1] = -dzdy / l; nor[c + 2] = 1 / l;
+        }
+      }
+      // upload only the rows that changed
+      if (!full) {
+        const start = j0 * nx * 3, count = (j1 - j0 + 1) * nx * 3;
+        pa.addUpdateRange(start, count); ca.addUpdateRange(start, count); na.addUpdateRange(start, count);
+        if (wallsChanged) { pa.addUpdateRange(wb * 3, this.wallMap.length * 6); }
+      }
+      pa.needsUpdate = true; ca.needsUpdate = true; na.needsUpdate = true;
+      if (full) geo.computeBoundingSphere();
       this.needsDraw = true;
     }
 
@@ -581,48 +620,106 @@
       this.needsDraw = true;
     }
 
+    // Lambert is much cheaper to draw than the physical material; metals keep reflections
+    surfaceMaterial(opts, pm) {
+      const cheap = this.quality === 'fast' || (this.quality !== 'high' && pm.metal < 0.5);
+      if (cheap) {
+        const o = Object.assign({}, opts);
+        delete o.metalness; delete o.roughness; delete o.flatShading;
+        const m = new T.MeshLambertMaterial(o);
+        if (opts.flatShading) m.flatShading = true;
+        return m;
+      }
+      return new T.MeshStandardMaterial(opts);
+    }
+
     latheMaterial() {
       const pm = this.app.getMaterial();
-      return new T.MeshStandardMaterial({ color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough, side: T.FrontSide, flatShading: true,
-        transparent: pm.opacity < 1, opacity: pm.opacity });
+      return this.surfaceMaterial({ color: new T.Color(pm.color), metalness: pm.metal, roughness: pm.rough, side: T.FrontSide, flatShading: true,
+        transparent: pm.opacity < 1, opacity: pm.opacity }, pm);
     }
 
     // laser sheet: stacked textured layers so cut-outs look like real holes in a solid sheet
     buildLaserSheet() {
-      const sim = this.app.laserSim;
-      const pm = this.app.getMaterial();
-      const w = sim.nx * sim.cell, h = sim.ny * sim.cell;
-      const thick = Math.max(0.1, sim.box.max[2] - sim.box.min[2]);
-      const cv = sim.getCanvas(!!this.app.settings.laserParts);
-      this.laserTex = new T.CanvasTexture(cv);
-      this.laserTex.colorSpace = T.SRGBColorSpace;
-      this.laserTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-      this.laserPaint = sim.paintCount;
-      const clear = pm.opacity < 1;
-      const layers = clear ? 2 : Math.max(3, Math.min(9, Math.round(thick / 0.35) + 1));
-      this.laserGroup = new T.Group();
-      for (let k = 0; k < layers; k++) {
-        const f = k / (layers - 1);
-        const tint = k === 0 ? 1 : k === layers - 1 ? 0.78 : 0.5; // inner layers read as darker kerf walls
-        const m = new T.MeshStandardMaterial({
-          map: this.laserTex, color: new T.Color(tint, tint, tint), roughness: pm.rough, metalness: 0,
-          alphaTest: clear ? 0.02 : 0.5, transparent: clear, side: T.DoubleSide, depthWrite: !clear
-        });
-        const mesh = new T.Mesh(new T.PlaneGeometry(w, h), m);
-        mesh.position.set(sim.box.min[0] + w / 2, sim.box.min[1] + h / 2, sim.box.max[2] - f * thick);
-        mesh.userData.noCap = true;
-        this.laserGroup.add(mesh);
-      }
-      this.stockGroup.add(this.laserGroup);
+      this.laserSepGroups = null;
+      this.laserAll = this.makeLaserGroup('all');
+      this.stockGroup.add(this.laserAll.group);
       this.applySection();
       this.needsDraw = true;
     }
 
+    // one sheet image as three stacked layers (top, middle, bottom): holes read as holes from any angle
+    makeLaserGroup(kind) {
+      const sim = this.app.laserSim;
+      const pm = this.app.getMaterial();
+      const w = sim.nx * sim.cell, h = sim.ny * sim.cell;
+      const thick = Math.max(0.1, sim.box.max[2] - sim.box.min[2]);
+      const cv = sim.getCanvas(kind);
+      const tex = new T.CanvasTexture(cv);
+      tex.colorSpace = T.SRGBColorSpace;
+      tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+      const clear = pm.opacity < 1;
+      const group = new T.Group();
+      const tints = clear ? [1, 0.85] : [1, 0.45, 0.78];
+      tints.forEach((tint, k) => {
+        const f = k / (tints.length - 1);
+        const m = new T.MeshLambertMaterial({
+          map: tex, color: new T.Color(tint, tint, tint), alphaTest: clear ? 0.02 : 0.5, transparent: clear,
+          side: k === 0 ? T.FrontSide : k === tints.length - 1 ? T.BackSide : T.DoubleSide, depthWrite: !clear
+        });
+        const mesh = new T.Mesh(new T.PlaneGeometry(w, h), m);
+        mesh.position.set(sim.box.min[0] + w / 2, sim.box.min[1] + h / 2, sim.box.max[2] - f * thick);
+        mesh.userData.noCap = true;
+        group.add(mesh);
+      });
+      return { group, tex, kind, count: sim.canvasCount(kind) };
+    }
+
     updateLaserMesh() {
       const sim = this.app.laserSim;
-      if (!this.ok || !sim || !this.laserTex) return;
-      sim.getCanvas(!!this.app.settings.laserParts);
-      if (this.laserPaint !== sim.paintCount) { this.laserPaint = sim.paintCount; this.laserTex.needsUpdate = true; this.needsDraw = true; }
+      if (!this.ok || !sim || !this.laserAll) return;
+      const groups = [this.laserAll].concat(this.laserSepGroups || []);
+      for (const g of groups) {
+        if (!g.group.visible) continue;
+        sim.getCanvas(g.kind);
+        const c = sim.canvasCount(g.kind);
+        if (c !== g.count) { g.count = c; g.tex.needsUpdate = true; this.needsDraw = true; }
+      }
+    }
+
+    // mode: null (whole sheet), 'lift' (pieces rise out, hole slugs drop), 'only' (pieces only)
+    setLaserSeparated(mode) {
+      if (!this.ok || !this.laserAll) return;
+      const key = mode ? mode + ':' + this.app.laserSim.version : null;
+      if (key === this.laserSepKey) return;
+      this.laserSepKey = key;
+      if (this.laserSepGroups) { for (const g of this.laserSepGroups) { this.stockGroup.remove(g.group); g.tex.dispose(); } this.laserSepGroups = null; }
+      if (!mode) { this.laserAll.group.visible = true; this.needsDraw = true; return; }
+      const sim = this.app.laserSim;
+      const thick = Math.max(0.1, sim.box.max[2] - sim.box.min[2]);
+      const sheet = this.makeLaserGroup('sheet'), piece = this.makeLaserGroup('piece'), slug = this.makeLaserGroup('slug');
+      sheet.group.visible = slug.group.visible = mode === 'lift';
+      this.laserSepGroups = [sheet, piece, slug];
+      for (const g of this.laserSepGroups) this.stockGroup.add(g.group);
+      this.laserAll.group.visible = false;
+      this.applySection();
+      if (mode === 'lift') {
+        // pieces rise out of the sheet, slugs from holes fall below it
+        this.anim = { start: performance.now(), dur: 900, piece: piece.group, slug: slug.group, up: thick * 1.5 + 4, down: -(thick + 6) };
+        this.animating = true;
+      }
+      this.needsDraw = true;
+    }
+
+    stepAnimation(now) {
+      const a = this.anim;
+      if (!a) return;
+      const t = Math.min(1, (now - a.start) / a.dur);
+      const e = 1 - Math.pow(1 - t, 3);
+      a.piece.position.z = a.up * e;
+      a.slug.position.z = a.down * Math.min(1, t * t * 1.4);
+      if (t >= 1) { this.anim = null; this.animating = false; }
+      else { this.needsDraw = true; if (this.app.requestRedraw) requestAnimationFrame(() => { this.needsDraw = true; this.app.requestRedraw(); }); }
     }
 
     buildLathe() {
@@ -884,13 +981,49 @@
 
     setPathVisible(v) { if (!this.ok) return; this.showPath = v; this.pathGroup.visible = v; this.needsDraw = true; }
 
+    // quality: 'auto' adapts the resolution while moving, 'fast' keeps it low, 'high' always full
+    applyQuality() {
+      const q = this.app.settings.quality || 'auto';
+      this.quality = q;
+      this.idleDpr = q === 'fast' ? Math.min(this.maxDpr, 1) : this.maxDpr;
+      this.capDpr = q === 'high' ? this.maxDpr : Math.min(this.maxDpr, q === 'fast' ? 0.75 : 1);
+      this.lowDpr = this.capDpr;
+      this.avgDt = 16;
+      this.needsDraw = true;
+    }
+    markActive() {
+      this.activeUntil = performance.now() + 250;
+      clearTimeout(this.idleTimer);
+      // once the user stops, draw one sharp frame
+      this.idleTimer = setTimeout(() => { this.needsDraw = true; if (this.app.requestRedraw) this.app.requestRedraw(); }, 320);
+    }
     render() {
       if (!this.ok || !this.needsDraw) return;
+      const now = performance.now();
+      const busy = now < (this.activeUntil || 0) || this.app.playing || this.autoRotate || this.app.needCarve || this.animating;
+      if (busy && this.quality !== 'high') {
+        // adapt the moving resolution to how fast this device draws
+        const dt = now - (this.lastRender || now);
+        if (dt > 0 && dt < 500) this.avgDt = this.avgDt * 0.85 + dt * 0.15;
+        if (++this.frames % 20 === 0) {
+          if (this.avgDt > 40 && this.lowDpr > 0.5) this.lowDpr = Math.max(0.5, this.lowDpr * 0.8);
+          else if (this.avgDt < 20 && this.lowDpr < this.capDpr) this.lowDpr = Math.min(this.capDpr, this.lowDpr * 1.15);
+        }
+      }
+      this.lastRender = now;
+      const want = busy ? Math.min(this.lowDpr, this.idleDpr) : this.idleDpr;
+      if (Math.abs(want - this.curDpr) > 0.01) { this.renderer.setPixelRatio(want); this.curDpr = want; }
+      this.stepAnimation(now);
       this.renderer.render(this.scene, this.camera);
       this.needsDraw = false;
     }
 
-    toPNG() { this.needsDraw = true; this.render(); return this.renderer.domElement.toDataURL('image/png'); }
+    toPNG() {
+      this.needsDraw = true;
+      if (this.curDpr !== this.idleDpr) { this.renderer.setPixelRatio(this.idleDpr); this.curDpr = this.idleDpr; }
+      this.renderer.render(this.scene, this.camera); // read back in the same task, no preserved buffer needed
+      return this.renderer.domElement.toDataURL('image/png');
+    }
   }
 
   global.View3D = View3D;

@@ -19,6 +19,17 @@
       this.setTool(tool);
       this.carvedIndex = 0;
       this.version = 0;
+      this.dirty = { d3: 'all', d2: 'all' };
+    }
+
+    // consumers ('d3', 'd2') take the area changed since they last looked: 'all', null or [i0,j0,i1,j1]
+    takeDirty(key) { const d = this.dirty[key]; this.dirty[key] = null; return d; }
+    markDirty(i0, j0, i1, j1) {
+      for (const k in this.dirty) {
+        const d = this.dirty[k];
+        if (d === 'all') continue;
+        this.dirty[k] = d ? [Math.min(d[0], i0), Math.min(d[1], j0), Math.max(d[2], i1), Math.max(d[3], j1)] : [i0, j0, i1, j1];
+      }
     }
 
     setTool(tool) {
@@ -40,9 +51,10 @@
       }
       if (kernel.length === 0) kernel.push(0, 0, 0);
       this.kernel = new Float32Array(kernel);
+      this.kernelR = rc;
     }
 
-    reset() { this.h.fill(this.top); this.carvedIndex = 0; this.version++; }
+    reset() { this.h.fill(this.top); this.carvedIndex = 0; this.version++; this.dirty = { d3: 'all', d2: 'all' }; }
 
     stamp(x, y, z) {
       const ci = Math.floor((x - this.box.min[0]) / this.cell);
@@ -56,6 +68,7 @@
         const idx = j * nx + i;
         if (v < h[idx]) { h[idx] = Math.max(this.bottom, v); changed = true; }
       }
+      if (changed) { const R = this.kernelR || 0; this.markDirty(ci - R, cj - R, ci + R, cj + R); }
       return changed;
     }
 

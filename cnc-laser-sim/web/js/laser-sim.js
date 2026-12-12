@@ -13,7 +13,7 @@
       this.box = box;
       this.cfg = cfg;
       const w = box.max[0] - box.min[0], h = box.max[1] - box.min[1];
-      this.cell = Math.max(Math.max(w, h) / 700, 0.08);
+      this.cell = Math.max(Math.max(w, h) / (cfg.gridMax || 560), 0.08);
       this.nx = Math.max(2, Math.ceil(w / this.cell));
       this.ny = Math.max(2, Math.ceil(h / this.cell));
       this.E = new Float32Array(this.nx * this.ny);
@@ -28,9 +28,16 @@
       this.version = 0;
       this.classified = -1;
       this.parts = null;
+      this.dirty = 'all';
+      this.rc = rc;
     }
 
-    reset() { this.E.fill(0); this.stampId.fill(-1); this.carvedIndex = 0; this.version++; }
+    reset() { this.E.fill(0); this.stampId.fill(-1); this.carvedIndex = 0; this.version++; this.dirty = 'all'; }
+    markDirty(i0, j0, i1, j1) {
+      const d = this.dirty;
+      if (d === 'all') return;
+      this.dirty = d ? [Math.min(d[0], i0), Math.min(d[1], j0), Math.max(d[2], i1), Math.max(d[3], j1)] : [i0, j0, i1, j1];
+    }
 
     lineEnergy(m) {
       return this.cfg.watt * m.power * 60 / Math.max(1, m.feed);
@@ -42,6 +49,8 @@
       const k = this.kernel, nx = this.nx, ny = this.ny;
       const bx = this.box.min[0], by = this.box.min[1];
       let ch = false;
+      const ci0 = Math.floor((Math.min(x0, x1) - bx) / this.cell), ci1 = Math.floor((Math.max(x0, x1) - bx) / this.cell);
+      const cj0 = Math.floor((Math.min(y0, y1) - by) / this.cell), cj1 = Math.floor((Math.max(y0, y1) - by) / this.cell);
       for (let s = 0; s <= n; s++) {
         const f = s / n;
         const ci = Math.floor((x0 + (x1 - x0) * f - bx) / this.cell);
@@ -56,6 +65,7 @@
           ch = true;
         }
       }
+      if (ch) this.markDirty(ci0 - this.rc, cj0 - this.rc, ci1 + this.rc, cj1 + this.rc);
       return ch;
     }
 
@@ -123,46 +133,65 @@
         seen[L] = 1;
         if (sizes[L] < minCells) continue;
         const i = c % nx, j = (c - i) / nx;
-        const odd = [crossings(i, j, 1, 0), crossings(i, j, 0, 1), crossings(i, j, -1, 0)].filter((v) => v % 2 === 1).length;
-        level[L] = odd >= 2 ? 1 : 0;
+        const cr = [crossings(i, j, 1, 0), crossings(i, j, 0, 1), crossings(i, j, -1, 0)].sort((a, b) => a - b);
+        level[L] = Math.min(100, cr[1]); // median of three rays
       }
-      let parts = 0;
-      for (let L = 0; L < count; L++) if (level[L] === 1) parts++;
+      let parts = 0, slugs = 0;
+      for (let L = 0; L < count; L++) { if (level[L] > 0 && level[L] % 2 === 1) parts++; else if (level[L] >= 2) slugs++; }
       this.labels = lab;
       this.level = level;
-      this.parts = { count: parts };
+      this.parts = { count: parts, slugs };
       return this.parts;
     }
 
-    // canvas shared by the 2D and 3D views; repainted only when the result changed
-    getCanvas(partsOnly) {
-      if (!this.cv) {
-        this.cv = document.createElement('canvas');
-        this.cv.width = this.nx; this.cv.height = this.ny;
-        this.cx = this.cv.getContext('2d');
-        this.img = this.cx.createImageData(this.nx, this.ny);
-        this.painted = null;
-        this.paintCount = 0;
+    // Canvases shared by the 2D and 3D views. kind: 'all' (whole sheet),
+    // 'sheet' (scrap frame), 'piece' (cut-free pieces), 'slug' (fall-out from holes).
+    // 'all' is repainted only where something changed.
+    getCanvas(kind) {
+      kind = kind || 'all';
+      this.cvs = this.cvs || {};
+      let c = this.cvs[kind];
+      if (!c) {
+        const cv = document.createElement('canvas');
+        cv.width = this.nx; cv.height = this.ny;
+        const cx = cv.getContext('2d');
+        c = this.cvs[kind] = { cv, cx, img: cx.createImageData(this.nx, this.ny), painted: null, count: 0 };
       }
-      const key = this.version + (partsOnly ? 'p' : 'a');
-      if (this.painted !== key) {
-        this.paint(this.img, partsOnly);
-        this.cx.putImageData(this.img, 0, 0);
-        this.painted = key;
-        this.paintCount++;
+      this.paintCount = this.paintCount || 0;
+      if (kind === 'all') {
+        const d = c.painted === null ? 'all' : this.dirty;
+        if (d) {
+          const r = d === 'all' ? null : [Math.max(0, d[0] - 1), Math.max(0, d[1] - 1), Math.min(this.nx - 1, d[2] + 1), Math.min(this.ny - 1, d[3] + 1)];
+          if (!r || (r[2] >= r[0] && r[3] >= r[1])) {
+            this.paint(c.img, null, r);
+            if (r) c.cx.putImageData(c.img, 0, 0, r[0], this.ny - 1 - r[3], r[2] - r[0] + 1, r[3] - r[1] + 1);
+            else c.cx.putImageData(c.img, 0, 0);
+            c.count++; this.paintCount++;
+          }
+          this.dirty = null;
+          c.painted = this.version;
+        }
+      } else if (c.painted !== this.version) {
+        this.classify();
+        const want = kind === 'sheet' ? (lv) => !(lv > 0) : kind === 'piece' ? (lv) => lv > 0 && lv % 2 === 1 : (lv) => lv >= 2 && lv % 2 === 0;
+        this.paint(c.img, want, null);
+        c.cx.putImageData(c.img, 0, 0);
+        c.painted = this.version; c.count++; this.paintCount++;
       }
-      return this.cv;
+      return c.cv;
     }
+    canvasCount(kind) { return this.cvs && this.cvs[kind || 'all'] ? this.cvs[kind || 'all'].count : -1; }
 
     // RGBA image (rows top->bottom = +Y down) for 2D/3D display
-    paint(img, partsOnly) {
+    // filter(level) decides which regions are drawn (null = everything); rect = [i0,j0,i1,j1] or null
+    paint(img, filter, rect) {
       const nx = this.nx, ny = this.ny, d = img.data, mat = this.cfg.mat;
       const base = mat.rgb, burn = mat.burnRgb, E0 = mat.engE, lim = this.cutLimit;
-      if (partsOnly) this.classify();
       const bx = this.box.min[0], by = this.box.min[1], c = this.cell;
       const alphaBase = mat.opacity < 1 ? Math.round(mat.opacity * 255) : 255;
-      for (let j = 0; j < ny; j++) {
-        for (let i = 0; i < nx; i++) {
+      const i0 = rect ? rect[0] : 0, j0 = rect ? rect[1] : 0, i1 = rect ? rect[2] : nx - 1, j1 = rect ? rect[3] : ny - 1;
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
           const idx = j * nx + i;
           const o = ((ny - 1 - j) * nx + i) * 4;
           const e0 = this.E[idx];
@@ -173,7 +202,7 @@
             e = e0 * 0.4 + (E[idx - 1] + E[idx + 1] + E[idx - nx] + E[idx + nx]) * 0.1 + (E[idx - nx - 1] + E[idx - nx + 1] + E[idx + nx - 1] + E[idx + nx + 1]) * 0.05;
             if (e0 > e) e = (e + e0) / 2;
           }
-          if (e0 >= lim || (partsOnly && this.level && this.level[this.labels[idx]] !== 1)) { d[o + 3] = 0; continue; }
+          if (e0 >= lim || (filter && !filter(this.labels[idx] >= 0 ? this.level[this.labels[idx]] : 0))) { d[o + 3] = 0; continue; }
           const g = mat.grain ? 1 + Materials.grain(bx + (i + 0.5) * c, by + (j + 0.5) * c) * mat.grain : 1;
           const k = 1 - Math.exp(-e / E0);               // 0 = untouched, 1 = fully charred
           d[o] = Math.round(255 * Math.min(1, base[0] * g + (burn[0] - base[0] * g) * k));

@@ -63,7 +63,7 @@
         <label title="แสดงเส้นเดินเปล่า G0 / เส้นที่เลเซอร์ปิด"><input type="checkbox" id="optRapids" checked> เดินเปล่า</label>
         <label title="วาดเส้นตามขนาดดอก/รอยตัดเลเซอร์ในมุม 2D"><input type="checkbox" id="optWidth"> ความกว้างรอยตัด</label>
         <label class="sim-opt" title="จำลองการตัดเนื้อวัสดุ"><input type="checkbox" id="optSim" checked> จำลองเนื้อวัสดุ</label>
-        <label class="laser-only" title="ซ่อนเศษแผ่น แสดงเฉพาะชิ้นที่ตัดขาดออกมาแล้ว"><input type="checkbox" id="optParts"> แยกชิ้นที่ตัดขาด</label>
+        <label class="laser-only" title="เมื่อตัดเสร็จ ชิ้นที่ตัดขาดจะหลุดออกจากแผ่น">ชิ้นที่ตัดขาด <select id="optSep"><option value="lift">หลุดออกจากแผ่น</option><option value="only">เฉพาะชิ้นงาน</option><option value="inplace">อยู่ในแผ่น</option></select></label>
       </div>
       <button class="tgl" id="btnColor" title="เปลี่ยนวัสดุและสีของชิ้นงาน">🎨 สี/วัสดุ</button>
       <button class="tgl" id="btnPartOnly" title="ซ่อนเส้นทางและทูล ดูเฉพาะชิ้นงาน (ทั้ง 2D และ 3D)">🧱 เฉพาะชิ้นงาน</button>
@@ -141,6 +141,7 @@
       <fieldset>
         <legend>ทั่วไป</legend>
         <label>ธีม <select name="theme"><option value="dark">มืด</option><option value="light">สว่าง</option></select></label>
+        <label>คุณภาพการแสดงผล <select name="quality"><option value="auto">อัตโนมัติ (แนะนำ)</option><option value="fast">ลื่นที่สุด (แท็บเล็ต/มือถือรุ่นเล็ก)</option><option value="high">สวยที่สุด (คอมพิวเตอร์แรง)</option></select></label>
         <label>ความเร็ววิ่งเร็ว G0 (mm/min) <input type="number" name="rapidRate" min="1" step="100"></label>
         <label>ฟีดเริ่มต้นถ้าไม่มี F (mm/min) <input type="number" name="defaultFeed" min="1" step="10"></label>
         <label>ตำแหน่ง Home Z สำหรับ G28 (mm) <input type="number" name="homeZ" step="1"></label>

@@ -99,6 +99,7 @@ main { flex: 1; display: grid; grid-template-columns: minmax(300px, 34%) 1fr; mi
 .vbar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .vopts { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .vopts label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.vopts select { padding: 2px 4px; font-size: 12px; }
 button.icon { padding: 4px 9px; }
 .views { flex: 1; position: relative; display: grid; min-height: 0; touch-action: none; }
 .views[data-view="2d"] { grid-template-columns: 1fr; }

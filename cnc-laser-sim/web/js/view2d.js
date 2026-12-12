@@ -323,7 +323,7 @@
       else if (this.app.laserSim) {
         const sim = this.app.laserSim;
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-        const cv = sim.getCanvas(!!this.app.settings.laserParts);
+        const cv = sim.getCanvas(this.app.laserSeparated === 'only' ? 'piece' : 'all');
         const [x0, y1] = this.worldToScreen(sim.box.min[0], sim.box.min[1] + sim.ny * sim.cell);
         ctx.imageSmoothingEnabled = this.scale * sim.cell < 2;
         ctx.drawImage(cv, x0, y1, sim.nx * sim.cell * this.scale, sim.ny * sim.cell * this.scale);
@@ -362,36 +362,42 @@
       this.needsDraw = false;
     }
 
-    // machined depth of the CNC stock as a shaded top-view image
+    // machined depth of the CNC stock as a shaded top-view image (updated only where it changed)
     drawHeightmap(ctx) {
       const hm = this.app.heightmap;
-      if (!this.hmCanvas || this.hmCanvas.width !== hm.nx || this.hmCanvas.height !== hm.ny) {
+      if (!this.hmCanvas || this.hmRef !== hm) {
         this.hmCanvas = document.createElement('canvas');
         this.hmCanvas.width = hm.nx; this.hmCanvas.height = hm.ny;
-        this.hmDrawn = -1;
+        this.hmCtx = this.hmCanvas.getContext('2d');
+        this.hmImg = this.hmCtx.createImageData(hm.nx, hm.ny);
+        this.hmRef = hm;
+        hm.dirty.d2 = 'all';
       }
-      const mkey = hm.version + '|' + this.app.getMaterial().color;
-      if (this.hmDrawn !== mkey || this.hmRef !== hm) {
-        this.hmDrawn = mkey; this.hmRef = hm;
-        const c = this.hmCanvas.getContext('2d');
-        const img = c.createImageData(hm.nx, hm.ny);
-        const range = Math.max(1e-6, hm.top - hm.bottom);
-        const pm = this.app.getMaterial();
-        const B = pm.rgb.map((v) => v * 255), C = pm.cutRgb.map((v) => v * 255);
-        for (let j = 0; j < hm.ny; j++) {
-          for (let i = 0; i < hm.nx; i++) {
-            const t = (hm.top - hm.h[j * hm.nx + i]) / range; // 0 = untouched
-            const o = ((hm.ny - 1 - j) * hm.nx + i) * 4;      // image rows go down, Y goes up
-            const gx = hm.box.min[0] + (i + 0.5) * hm.cell, gy = hm.box.min[1] + (j + 0.5) * hm.cell;
-            const g = pm.grain ? 1 + Materials.grain(gx, gy) * pm.grain : 1;
-            if (t < 0.0005) { img.data[o] = B[0] * g; img.data[o + 1] = B[1] * g; img.data[o + 2] = B[2] * g; img.data[o + 3] = 255; continue; }
-            // machined: cut colour, darker with depth (depth reads like shading)
-            const sh = (1 - 0.55 * Math.min(1, t)) * g;
-            img.data[o] = C[0] * sh; img.data[o + 1] = C[1] * sh; img.data[o + 2] = C[2] * sh; img.data[o + 3] = 255;
-            if (t >= 0.999) { img.data[o] = 20; img.data[o + 1] = 20; img.data[o + 2] = 26; }
+      const pm = this.app.getMaterial();
+      if (this.hmMat !== pm.color) { this.hmMat = pm.color; hm.dirty.d2 = 'all'; }
+      const d = hm.takeDirty('d2');
+      if (d) {
+        const nx = hm.nx, ny = hm.ny;
+        const i0 = d === 'all' ? 0 : Math.max(0, d[0]), j0 = d === 'all' ? 0 : Math.max(0, d[1]);
+        const i1 = d === 'all' ? nx - 1 : Math.min(nx - 1, d[2]), j1 = d === 'all' ? ny - 1 : Math.min(ny - 1, d[3]);
+        if (i1 >= i0 && j1 >= j0) {
+          const data = this.hmImg.data;
+          const range = Math.max(1e-6, hm.top - hm.bottom);
+          const B = pm.rgb.map((v) => v * 255), C = pm.cutRgb.map((v) => v * 255);
+          for (let j = j0; j <= j1; j++) {
+            for (let i = i0; i <= i1; i++) {
+              const t = (hm.top - hm.h[j * nx + i]) / range;
+              const o = ((ny - 1 - j) * nx + i) * 4;
+              const g = pm.grain ? 1 + Materials.grain(hm.box.min[0] + (i + 0.5) * hm.cell, hm.box.min[1] + (j + 0.5) * hm.cell) * pm.grain : 1;
+              data[o + 3] = 255;
+              if (t < 0.0005) { data[o] = B[0] * g; data[o + 1] = B[1] * g; data[o + 2] = B[2] * g; continue; }
+              if (t >= 0.999) { data[o] = 20; data[o + 1] = 20; data[o + 2] = 26; continue; }
+              const sh = (1 - 0.55 * t) * g;
+              data[o] = C[0] * sh; data[o + 1] = C[1] * sh; data[o + 2] = C[2] * sh;
+            }
           }
+          this.hmCtx.putImageData(this.hmImg, 0, 0, i0, ny - 1 - j1, i1 - i0 + 1, j1 - j0 + 1);
         }
-        c.putImageData(img, 0, 0);
       }
       const [x0, y1] = this.worldToScreen(hm.box.min[0], hm.box.min[1] + hm.ny * hm.cell);
       ctx.imageSmoothingEnabled = this.scale * hm.cell < 3;
