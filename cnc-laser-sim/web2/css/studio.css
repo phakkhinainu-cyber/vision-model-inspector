@@ -1,0 +1,123 @@
+/* G-code Sim Studio – "control panel + studio" look (designs F/G).
+ * Dark theme: industrial control panel, amber accent. Light theme: studio, blue accent.
+ * Wide screens (tablet landscape, desktop): the 3D/2D view fills the screen and the panels float
+ * over it as cards. Narrow screens keep the stacked phone layout of app.css with these colours. */
+
+body.studio {
+  --bg: #0f1213; --panel: #1a1e21; --panel2: #24292d; --line: #2f353a;
+  --text: #e7e2d6; --muted: #a3a8ae; --accent: #f5a524; --accent-ink: #1d1a12;
+  --go: #2fa36b; --go-ink: #06210f; --hold: #e0b040; --hold-ink: #2a1f05;
+  --dro-bg: rgba(26, 30, 33, .94); --card-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+  --dro-num: #f5a524;
+}
+body.studio.light {
+  --bg: #eef1f5; --panel: #ffffff; --panel2: #f1f4f8; --line: #e2e8f0;
+  --text: #1f2937; --muted: #5b6676; --accent: #1d4ed8; --accent-ink: #ffffff;
+  --go: #15803d; --go-ink: #ffffff; --hold: #b45309; --hold-ink: #ffffff;
+  --dro-bg: rgba(255, 255, 255, .95); --card-shadow: 0 6px 24px rgba(30, 41, 59, .1);
+  --dro-num: #1e3a8a;
+}
+/* one accent per theme, whatever the machine mode */
+body.studio.laser, body.studio.lathe { --accent: #f5a524; }
+body.studio.light.laser, body.studio.light.lathe { --accent: #1d4ed8; }
+body.studio .hl, body.studio.laser .hl, body.studio.lathe .hl { background: rgba(245, 165, 36, .2); }
+body.studio.light .hl, body.studio.light.laser .hl, body.studio.light.lathe .hl { background: rgba(29, 78, 216, .13); }
+
+/* text on the accent colour */
+body.studio .seg button.on, body.studio button.tgl.on, body.studio .v3tools button.on, body.studio button.primary,
+body.studio .sp-flip.on, body.studio .player button.play { color: var(--accent-ink); }
+body.studio .gutter-inner div.cur { color: var(--accent); }
+
+/* big position card (left panel) */
+.bigdro { display: none; }
+.bd-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+.bd-st { font-weight: 700; color: var(--muted); }
+.bd-st.cut, .bd-st.hot { color: var(--accent); }
+.bd-st.rapid { color: var(--text); }
+.bd-axes { display: grid; grid-template-columns: 26px 1fr; align-items: baseline; font-family: var(--mono); margin: 4px 0 8px; }
+.bd-axes b { font-size: 18px; font-weight: 400; color: var(--muted); }
+.bd-axes span { font-size: 30px; font-weight: 600; color: var(--dro-num); text-align: right; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.bd-axes.two span { font-size: 38px; }
+.bd-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.bd-tiles div { background: var(--panel2); border-radius: 8px; padding: 6px 8px; font: 12px/1.35 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bd-tiles i { display: block; font-style: normal; font-family: system-ui, sans-serif; font-size: 11px; color: var(--muted); }
+
+/* play button with a label: start cycle (green) / feed hold (amber) */
+body.studio .player button.play { background: var(--go); border-color: var(--go); color: var(--go-ink); display: inline-flex; align-items: center; gap: 6px; }
+body.studio .player button.play.holding { background: var(--hold); border-color: var(--hold); color: var(--hold-ink); }
+
+@media (min-width: 861px) {
+  body.studio { background: var(--bg); }
+  body.studio .top {
+    position: fixed; left: 14px; right: 14px; top: calc(12px + env(safe-area-inset-top, 0px)); z-index: 20;
+    background: var(--dro-bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--card-shadow);
+    padding: 7px 10px 7px 14px; flex-wrap: nowrap;
+  }
+  body.studio .actions { flex-wrap: nowrap; }
+  body.studio .actions button { border-color: transparent; background: transparent; padding: 7px 10px; border-radius: 10px; }
+  body.studio .actions button:hover { background: var(--panel2); }
+  body.studio #btnOpen { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  body.studio .seg { border: 0; background: var(--panel2); border-radius: 12px; padding: 3px; gap: 2px; }
+  body.studio .seg button { border-radius: 9px; }
+  body.studio .seg button + button { border-left: 0; }
+
+  /* the view fills the screen; panels float over it */
+  body.studio main { position: fixed; inset: 0; display: block; }
+  body.studio .viewer { position: static; display: block; }
+  body.studio .views { position: absolute; inset: 0; }
+  body.studio .v2d + .v3d { border-left: 1px solid var(--line); }
+
+  body.studio .side {
+    position: absolute; left: 14px; top: 84px; bottom: 104px; width: 340px; z-index: 10;
+    background: var(--dro-bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--card-shadow); overflow: hidden;
+  }
+  body.studio .bigdro { display: block; padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+  body.studio .tabs { margin: 8px 10px 0; border: 0; background: var(--panel2); border-radius: 10px; padding: 3px; gap: 3px; }
+  body.studio .tabs button { border-radius: 8px; padding: 6px 4px; }
+  body.studio .tabs button.on { background: var(--panel); color: var(--text); box-shadow: none; font-weight: 600; }
+  body.studio .editor { margin-top: 6px; }
+  body.studio .gutter { background: transparent; }
+  body.studio .edbar { border-top: 1px solid var(--line); }
+  body.studio .dro { display: none; }
+
+  body.studio .vbar {
+    position: absolute; right: 14px; top: 84px; width: 252px; z-index: 10; max-height: calc(100% - 200px); overflow: auto;
+    flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; padding: 12px;
+    background: var(--dro-bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--card-shadow);
+  }
+  body.studio .vbar::before { content: 'มุมมอง'; font-weight: 700; }
+  body.studio .vbar .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  body.studio .vbar .seg button { padding: 6px 4px; }
+  body.studio .vopts { flex-direction: column; gap: 7px; }
+  body.studio .vbar button.tgl { text-align: left; padding: 8px 10px; border-radius: 10px; }
+  body.studio .vbar #btnFit, body.studio .vbar #btnShot { display: inline-block; }
+
+  body.studio .v3tools { right: 280px; top: 84px; }
+  body.studio .rothint { top: 84px; }
+  body.studio .matpop { left: 368px; top: 84px; }
+  body.studio .secpanel { right: 280px; bottom: 104px; }
+  body.studio .cursorpos { right: 280px; bottom: 104px; }
+
+  body.studio .player {
+    position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 10; height: 76px; gap: 8px; padding: 0 12px;
+    background: var(--dro-bg); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--card-shadow);
+  }
+  body.studio .player button { height: 52px; min-width: 52px; border-radius: 14px; }
+  body.studio .player button.play { padding: 0 18px; font-size: 16px; flex: none; }
+  body.studio .player input[type=range] { height: 28px; }
+  body.studio .player select { height: 52px; border-radius: 14px; }
+  body.studio .toast { bottom: 110px; }
+}
+/* medium widths: keep the dock usable */
+@media (min-width: 861px) and (max-width: 1180px) {
+  body.studio .brand span, body.studio .actions button span { display: none; }
+  body.studio .player button.play span { display: none; }
+  body.studio .side { width: 300px; }
+  body.studio .matpop { left: 326px; }
+  body.studio .vbar { width: 220px; }
+  body.studio .v3tools, body.studio .secpanel, body.studio .cursorpos { right: 248px; }
+}
+@media (max-width: 860px) {
+  body.studio .player button.play span { display: none; }
+}
+body.studio .edbar label { white-space: nowrap; }
