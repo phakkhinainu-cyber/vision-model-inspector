@@ -162,6 +162,7 @@
   const ta = $('#code'), gutter = $('#gutterInner'), hl = $('#hlLine');
   const LH = 20;
   let lineCount = 1, errLines = new Set(), curLine = -1;
+  let lastTool = null; // lathe tool shown last (for the tool-change notice)
 
   function renderGutter() {
     const top = ta.scrollTop, h = ta.clientHeight;
@@ -228,6 +229,7 @@
     if (app.section) clampSection();
     errLines = new Set(r.warnings.map((w) => w.line));
     renderWarnings();
+    renderCmds();
     rebuildSim();
     view2d.setResult(r, fit);
     view3d.setResult(r);
@@ -338,6 +340,58 @@
     $('#warns').innerHTML = w.length ? w.slice(0, 500).map((x) => '<li data-line="' + x.line + '"><b>บรรทัด ' + x.line + '</b>' + escapeHtml(x.msg) + '</li>').join('')
       : '<li class="none">✔ ไม่พบปัญหา</li>';
   }
+  // ---------- command summary ("คำสั่ง" tab) and current tool ----------
+  app.toolInfo = {};
+  function toolLabel(t) {
+    if (t === undefined || t === null) return '-';
+    const i = app.toolInfo[t];
+    const no = 'T' + String(t).padStart(2, '0');
+    return i ? no + ' · ' + i.name + (i.comment && i.type && i.comment.indexOf(i.type) < 0 ? ' (' + i.type + ')' : '') : no;
+  }
+  app.toolLabel = toolLabel;
+  function renderCmds() {
+    const s = app.settings, mode = s.mode;
+    app.toolInfo = GCodeHelp.toolNames(ta.value, mode, mode === 'lathe' ? LatheGCode.parseToolTable(s.latheTools) : null);
+    if (mode === 'cnc') for (const k in app.toolInfo) { const i = app.toolInfo[k]; if (!i.comment) i.name = 'ดอกเอ็นมิล Ø' + s.toolDia; }
+    const list = GCodeHelp.summarize(ta.value, mode);
+    const tools = Object.values(app.toolInfo).filter((t) => t.line > 0).sort((a, b) => a.line - b.line); // only tools the program calls
+    let h = '<div class="cmd-now" id="cmdNow"></div>';
+    if (tools.length) {
+      h += '<div><h4>' + (mode === 'lathe' ? 'มีดที่ใช้ในโปรแกรม' : 'ทูลที่ใช้ในโปรแกรม') + ' (' + tools.length + ')</h4><div class="cmd-tools" id="cmdTools">' +
+        tools.map((t) => '<div data-line="' + t.line + '" data-tool="' + t.t + '"><b>T' + String(t.t).padStart(2, '0') + '</b><span>' + escapeHtml(t.name) +
+          (t.comment && t.type ? '<br><small>' + escapeHtml(t.type) + '</small>' : '') + '</span><small>บรรทัด ' + t.line + '</small></div>').join('') + '</div></div>';
+    }
+    h += '<div><h4>คำสั่งในโปรแกรม (' + list.length + ' คำสั่ง) · แตะเพื่อไปบรรทัดแรกที่ใช้</h4><div class="cmd-list">' +
+      list.map((c) => '<div class="row" data-line="' + c.line + '"><b>' + c.label + '</b><span' + (c.known ? '' : ' class="unk"') + '>' + escapeHtml(c.desc) + '</span><small>×' + c.count + ' · บ.' + c.line + '</small></div>').join('') +
+      '</div></div>';
+    h += '<div><h4>ตัวอักษรอื่น</h4><div class="cmd-list">' + Object.keys(GCodeHelp.WORDS).map((k) => '<b>' + k + '</b><span>' + GCodeHelp.WORDS[k] + '</span><small></small>').join('') + '</div></div>';
+    $('#cmds').innerHTML = h;
+    cmdNowLine = null;
+    updateCmdNow(curLine, null);
+  }
+  let cmdNowLine = null, cmdNowTool = null;
+  function updateCmdNow(ln, m) {
+    const box = $('#cmdNow');
+    if (!box) return;
+    const tool = m ? m.tool : null;
+    if (ln === cmdNowLine && tool === cmdNowTool) return;
+    cmdNowLine = ln; cmdNowTool = tool;
+    const text = ln > 0 ? (ta.value.split('\n')[ln - 1] || '') : '';
+    const codes = text ? GCodeHelp.lineCodes(text, app.settings.mode) : [];
+    const lathe = app.settings.mode === 'lathe';
+    box.innerHTML = '<h4>' + (ln > 0 ? 'บรรทัดที่กำลังทำงาน (บรรทัด ' + ln + ')' : 'ยังไม่เริ่มทำงาน') + '</h4>' +
+      (text ? '<code>' + escapeHtml(text.trim()) + '</code>' : '') +
+      (codes.length ? '<div class="cmd-list">' + codes.map((c) => '<b>' + c.label + '</b><span>' + escapeHtml(c.desc) + '</span><small></small>').join('') + '</div>'
+        : (text ? '<div class="cmd-list"><b>–</b><span>บรรทัดนี้ใช้คำสั่งเดิมต่อ (modal) หรือเป็นหมายเหตุ</span><small></small></div>' : '')) +
+      (lathe && m ? '<h4 style="margin-top:8px">มีดที่กำลังใช้</h4><div style="color:var(--accent);font-weight:600">' + escapeHtml(toolLabel(m.tool)) + '</div>' : '');
+    $$('#cmdTools div').forEach((d) => d.classList.toggle('cur', tool !== null && +d.dataset.tool === tool));
+  }
+  $('#cmds').addEventListener('click', (e) => {
+    const el = e.target.closest('[data-line]'); if (!el) return;
+    const n = +el.dataset.line;
+    selectTab('code'); if (isNarrow()) setPanel('code');
+    gotoLineInEditor(n); seekToLine(n);
+  });
   $('#warns').addEventListener('click', (e) => {
     const li = e.target.closest('li[data-line]'); if (!li) return;
     const n = +li.dataset.line;
@@ -819,6 +873,11 @@
     const m = pos.i >= 0 ? r.moves[pos.i] : null;
     renderDRO(pos, m);
     const ln = m ? m.line : -1;
+    updateCmdNow(ln, m);
+    if (m && app.settings.mode === 'lathe') {
+      if (app.playing && lastTool !== null && m.tool !== lastTool) toast('เปลี่ยนมีด → ' + toolLabel(m.tool), 2600);
+      lastTool = m.tool;
+    }
     if (ln !== curLine) {
       curLine = ln;
       if (app.settings.follow && !noScroll && ln > 0 && (app.playing || force)) scrollToLine(ln);
@@ -848,11 +907,11 @@
       }
       const f = m && !m.rapid && !m.dwell ? (m.perRev ? (+m.fRaw).toFixed(3) + ' /rev' : Math.round(m.fRaw) + ' /min') : '-';
       $('#dro').innerHTML = '<span class="st ' + st2 + '">' + lb + '</span>' +
+        '<span class="toolrow" title="มีดที่กำลังใช้">' + (m ? escapeHtml(toolLabel(m.tool)) : 'มีด: -') + '</span>' +
         '<b>X</b><span>' + d(pos.y * 2) + '</span>' +
         '<b>Z</b><span>' + d(pos.x) + '</span>' +
         '<b>F</b><span>' + f + '</span>' +
         '<b>S</b><span>' + (m ? Math.round(m.rpm) + ' rpm' + (m.css ? ' (G96 ' + m.vc + ')' : '') : '-') + '</span>' +
-        '<b>T</b><span>' + (m ? String(m.tool).padStart(2, '0') : '-') + '</span>' +
         '<b>บรรทัด</b><span>' + (m ? m.line : '-') + '</span>';
       return;
     }
@@ -1015,6 +1074,45 @@
     }
   }
   $('#btnExamples').addEventListener('click', () => { fillExamples(); $('#dlgExamples').showModal(); });
+
+  // ---------- command guide (all commands with how to write them, plus how to use the app) ----------
+  let helpTab = null;
+  function renderHelp() {
+    const list = $('#helpList'), q = $('#helpSearch').value.trim().toLowerCase();
+    const onlyUsed = $('#helpUsed').checked;
+    $$('#helpSeg button').forEach((b) => b.classList.toggle('on', b.dataset.h === helpTab));
+    $('#helpUsed').parentElement.classList.toggle('hidden', helpTab === 'app');
+    if (helpTab === 'app') {
+      list.innerHTML = GCodeHelp.APP_HOWTO.filter((r) => !q || (r[0] + r[1]).toLowerCase().includes(q))
+        .map((r) => '<div class="help-item"><b>' + escapeHtml(r[0]) + '</b><p>' + escapeHtml(r[1]) + '</p></div>').join('') || '<p class="hint">ไม่พบ</p>';
+      return;
+    }
+    const used = helpTab === app.settings.mode ? GCodeHelp.usedCodes(ta.value) : {};
+    const count = (code) => { let n = 0; for (const k in used) if (GCodeHelp.covers(code, k)) n += used[k]; return n; };
+    const rows = GCodeHelp.BY_MODE[helpTab].filter((r) => (!q || r.join(' ').toLowerCase().includes(q)) && (!onlyUsed || count(r[0]) > 0));
+    let h = '';
+    if (helpTab === 'lathe' && app.settings.mode === 'lathe' && !q) {
+      const tl = Object.values(app.toolInfo || {}).filter((t) => t.line);
+      if (tl.length) h += '<div class="help-tools"><b>มีดในโปรแกรมนี้</b>' + tl.map((t) => '<span>' + escapeHtml(toolLabel(t.t)) + '</span>').join('') + '</div>';
+    }
+    h += rows.map((r) => {
+      const n = count(r[0]);
+      return '<div class="help-item' + (n ? ' used' : '') + '"><div class="help-head"><code>' + escapeHtml(r[0]) + '</code><span>' + escapeHtml(r[1]) + '</span>' +
+        (n ? '<em>ใช้ในโปรแกรมนี้ ' + n + ' ครั้ง</em>' : '') + '</div>' +
+        '<div class="help-use"><i>รูปแบบ</i><pre>' + escapeHtml(r[2]) + '</pre><i>ตัวอย่าง</i><pre>' + escapeHtml(r[3]) + '</pre></div></div>';
+    }).join('');
+    list.innerHTML = h || '<p class="hint">ไม่พบคำสั่ง</p>';
+  }
+  $('#btnHelp').addEventListener('click', () => {
+    helpTab = app.settings.mode;
+    $('#helpSearch').value = '';
+    renderHelp();
+    $('#dlgHelp').showModal();
+  });
+  $('#helpSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-h]'); if (b) { helpTab = b.dataset.h; renderHelp(); } });
+  $('#helpSearch').addEventListener('input', renderHelp);
+  $('#helpSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  $('#helpUsed').addEventListener('change', renderHelp);
 
   // ---------- settings dialog ----------
   const dlgS = $('#dlgSettings');

@@ -277,3 +277,43 @@ svg.ic { width: 1.25em; height: 1.25em; vertical-align: -0.27em; fill: none; str
 .rotpad button svg.ic { width: 17px; height: 17px; vertical-align: middle; stroke-width: 2.2; }
 .mobnav button svg.ic { width: 20px; height: 20px; }
 .exlist + h3 svg.ic, h3 svg.ic { width: 18px; height: 18px; }
+
+/* command summary tab */
+.cmds { padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
+.cmd-now { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.cmd-now h4, .cmds h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.cmd-now code { display: block; font: 14px var(--mono); color: var(--accent); margin-bottom: 6px; white-space: pre-wrap; word-break: break-all; }
+.cmd-list { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: baseline; }
+.cmd-list b { font: 600 13px var(--mono); color: var(--accent); }
+.cmd-list button { all: unset; cursor: pointer; display: contents; }
+.cmd-list .row { display: contents; cursor: pointer; }
+.cmd-list .row:hover span { color: var(--text); }
+.cmd-list small { color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
+.cmd-list .unk { color: var(--warn); }
+.cmd-tools { display: flex; flex-direction: column; gap: 6px; }
+.cmd-tools div { display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.cmd-tools div:hover { background: var(--panel2); }
+.cmd-tools div.cur { background: var(--panel2); box-shadow: inset 3px 0 0 var(--accent); }
+.cmd-tools b { font: 600 13px var(--mono); color: var(--accent); }
+.cmd-tools span { flex: 1; }
+.cmd-tools small { color: var(--muted); }
+.dro .toolrow { grid-column: 1 / -1; color: var(--accent); font-family: system-ui, sans-serif; font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* command guide dialog */
+.help-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#helpSearch { flex: 1; min-width: 180px; padding: 7px 10px; }
+.help-used { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.help-list { overflow: auto; display: flex; flex-direction: column; gap: 8px; min-height: 200px; }
+.help-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel2); }
+.help-item.used { border-color: var(--accent); }
+.help-item b { display: block; margin-bottom: 2px; }
+.help-item p { margin: 0; }
+.help-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.help-head code { font: 700 15px var(--mono); color: var(--accent); min-width: 64px; }
+.help-head span { flex: 1; min-width: 200px; }
+.help-head em { font-style: normal; font-size: 12px; color: var(--accent); }
+.help-use { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin-top: 6px; font-size: 12px; color: var(--muted); align-items: start; }
+.help-use i { font-style: normal; }
+.help-use pre { margin: 0; font: 12px/1.5 var(--mono); color: var(--text); white-space: pre-wrap; }
+.help-tools { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 12px; border: 1px dashed var(--accent); border-radius: 10px; }
+.help-tools span { font-size: 13px; }

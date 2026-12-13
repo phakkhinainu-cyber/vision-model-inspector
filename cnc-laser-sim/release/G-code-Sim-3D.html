@@ -17,6 +17,8 @@
    Android WebView is too old (or the app fails to start) a clear message instead of a blank page. */
 (function () {
   if (!String.prototype.padStart) String.prototype.padStart = function (n, c) { var s = String(this); c = c === undefined ? ' ' : String(c); while (c && s.length < n) s = c + s; return s; };
+  if (!Object.values) Object.values = function (o) { return Object.keys(o).map(function (k) { return o[k]; }); };
+  if (!Object.entries) Object.entries = function (o) { return Object.keys(o).map(function (k) { return [k, o[k]]; }); };
   if (!Array.prototype.flat) Object.defineProperty(Array.prototype, 'flat', { configurable: true, writable: true, value: function () { var o = []; for (var i = 0; i < this.length; i++) { if (Array.isArray(this[i])) o.push.apply(o, this[i]); else o.push(this[i]); } return o; } });
   var modern = true;
   try { new Function('class A{} let f=(a=1)=>a; const {b}={b:1}; for (const x of [1]) {} return `${f()}`+new Map().size+Promise.resolve'); } catch (e) { modern = false; }
@@ -319,10 +321,50 @@ svg.ic { width: 1.25em; height: 1.25em; vertical-align: -0.27em; fill: none; str
 .mobnav button svg.ic { width: 20px; height: 20px; }
 .exlist + h3 svg.ic, h3 svg.ic { width: 18px; height: 18px; }
 
+/* command summary tab */
+.cmds { padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
+.cmd-now { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.cmd-now h4, .cmds h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.cmd-now code { display: block; font: 14px var(--mono); color: var(--accent); margin-bottom: 6px; white-space: pre-wrap; word-break: break-all; }
+.cmd-list { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: baseline; }
+.cmd-list b { font: 600 13px var(--mono); color: var(--accent); }
+.cmd-list button { all: unset; cursor: pointer; display: contents; }
+.cmd-list .row { display: contents; cursor: pointer; }
+.cmd-list .row:hover span { color: var(--text); }
+.cmd-list small { color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
+.cmd-list .unk { color: var(--warn); }
+.cmd-tools { display: flex; flex-direction: column; gap: 6px; }
+.cmd-tools div { display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.cmd-tools div:hover { background: var(--panel2); }
+.cmd-tools div.cur { background: var(--panel2); box-shadow: inset 3px 0 0 var(--accent); }
+.cmd-tools b { font: 600 13px var(--mono); color: var(--accent); }
+.cmd-tools span { flex: 1; }
+.cmd-tools small { color: var(--muted); }
+.dro .toolrow { grid-column: 1 / -1; color: var(--accent); font-family: system-ui, sans-serif; font-weight: 600; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* command guide dialog */
+.help-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#helpSearch { flex: 1; min-width: 180px; padding: 7px 10px; }
+.help-used { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.help-list { overflow: auto; display: flex; flex-direction: column; gap: 8px; min-height: 200px; }
+.help-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel2); }
+.help-item.used { border-color: var(--accent); }
+.help-item b { display: block; margin-bottom: 2px; }
+.help-item p { margin: 0; }
+.help-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.help-head code { font: 700 15px var(--mono); color: var(--accent); min-width: 64px; }
+.help-head span { flex: 1; min-width: 200px; }
+.help-head em { font-style: normal; font-size: 12px; color: var(--accent); }
+.help-use { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin-top: 6px; font-size: 12px; color: var(--muted); align-items: start; }
+.help-use i { font-style: normal; }
+.help-use pre { margin: 0; font: 12px/1.5 var(--mono); color: var(--text); white-space: pre-wrap; }
+.help-tools { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 12px; border: 1px dashed var(--accent); border-radius: 10px; }
+.help-tools span { font-size: 13px; }
+
 </style>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="i-cnc" viewBox="0 0 24 24"><path d="M9.5 2.5h5v6h-5z"/><path d="M9.5 8.5h5v8L12 19.5l-2.5-3z"/><path d="M9.5 11.2l5-1.6M9.5 14.2l5-1.6M9.5 17l4-1.3"/><path d="M3 22h18"/></symbol><symbol id="i-laser" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="7" rx="1.5"/><path d="M9.5 9.5h5L13 12.5h-2z"/><path d="M12 12.5v5"/><path d="M7.5 19.5l2.2-.6M16.5 19.5l-2.2-.6M12 17.5v0"/><circle cx="12" cy="19.6" r="1.3" fill="currentColor" stroke="none"/><path d="M3 22h18"/></symbol><symbol id="i-lathe" viewBox="0 0 24 24"><rect x="2.5" y="4" width="5" height="16" rx="1"/><path d="M7.5 8.5H15V10h4.5v4H15v1.5H7.5"/><path d="M14.5 21.5l2.5-4.5 2.5 4.5z"/></symbol><symbol id="i-new" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></symbol><symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M4.5 3h11.4L20 7.1v12.4a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3 19.5v-15A1.5 1.5 0 0 1 4.5 3z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/></symbol><symbol id="i-examples" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></symbol><symbol id="i-gen" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-install" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol><symbol id="i-color" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.9 1.8-1.9 0-.5-.2-.9-.5-1.3s-.5-.8-.5-1.3c0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="10" cy="7.3" r="1.3" fill="currentColor" stroke="none"/><circle cx="14.6" cy="7.3" r="1.3" fill="currentColor" stroke="none"/><circle cx="17.2" cy="10.8" r="1.3" fill="currentColor" stroke="none"/></symbol><symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z"/><path d="M4 7.4l8 4.6 8-4.6M12 12v9.2"/></symbol><symbol id="i-section" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.2 7.6L20 17M8.2 16.4L20 7"/></symbol><symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 7.5h3L8.5 5h7L17 7.5h3a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol><symbol id="i-rotcw" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></symbol><symbol id="i-rotccw" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/></symbol><symbol id="i-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-28 12 12)"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6.5 9.3V20h11V9.3"/></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-start" viewBox="0 0 24 24"><path d="M4 5v14"/><path d="M12.5 5.5v13L5 12zM20.5 5.5v13L13 12z" fill="currentColor"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M17 5.5v13L7 12z" fill="currentColor"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.8v14.4L19 12z" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></symbol><symbol id="i-step" viewBox="0 0 24 24"><path d="M5 5.5v13L15 12z" fill="currentColor"/><path d="M19 5v14"/></symbol><symbol id="i-end" viewBox="0 0 24 24"><path d="M3.5 5.5v13L11 12zM11.5 5.5v13L19 12z" fill="currentColor"/><path d="M20 5v14"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 21h18M6.5 17v-6M11.5 17V5M16.5 17V9"/></symbol></svg>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="i-cnc" viewBox="0 0 24 24"><path d="M9.5 2.5h5v6h-5z"/><path d="M9.5 8.5h5v8L12 19.5l-2.5-3z"/><path d="M9.5 11.2l5-1.6M9.5 14.2l5-1.6M9.5 17l4-1.3"/><path d="M3 22h18"/></symbol><symbol id="i-laser" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="7" rx="1.5"/><path d="M9.5 9.5h5L13 12.5h-2z"/><path d="M12 12.5v5"/><path d="M7.5 19.5l2.2-.6M16.5 19.5l-2.2-.6M12 17.5v0"/><circle cx="12" cy="19.6" r="1.3" fill="currentColor" stroke="none"/><path d="M3 22h18"/></symbol><symbol id="i-lathe" viewBox="0 0 24 24"><rect x="2.5" y="4" width="5" height="16" rx="1"/><path d="M7.5 8.5H15V10h4.5v4H15v1.5H7.5"/><path d="M14.5 21.5l2.5-4.5 2.5 4.5z"/></symbol><symbol id="i-new" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></symbol><symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M4.5 3h11.4L20 7.1v12.4a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3 19.5v-15A1.5 1.5 0 0 1 4.5 3z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/></symbol><symbol id="i-examples" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></symbol><symbol id="i-gen" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol><symbol id="i-install" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol><symbol id="i-color" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.9 1.8-1.9 0-.5-.2-.9-.5-1.3s-.5-.8-.5-1.3c0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="10" cy="7.3" r="1.3" fill="currentColor" stroke="none"/><circle cx="14.6" cy="7.3" r="1.3" fill="currentColor" stroke="none"/><circle cx="17.2" cy="10.8" r="1.3" fill="currentColor" stroke="none"/></symbol><symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z"/><path d="M4 7.4l8 4.6 8-4.6M12 12v9.2"/></symbol><symbol id="i-section" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.2 7.6L20 17M8.2 16.4L20 7"/></symbol><symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 7.5h3L8.5 5h7L17 7.5h3a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol><symbol id="i-rotcw" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></symbol><symbol id="i-rotccw" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/></symbol><symbol id="i-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-28 12 12)"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6.5 9.3V20h11V9.3"/></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-start" viewBox="0 0 24 24"><path d="M4 5v14"/><path d="M12.5 5.5v13L5 12zM20.5 5.5v13L13 12z" fill="currentColor"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M17 5.5v13L7 12z" fill="currentColor"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.8v14.4L19 12z" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></symbol><symbol id="i-step" viewBox="0 0 24 24"><path d="M5 5.5v13L15 12z" fill="currentColor"/><path d="M19 5v14"/></symbol><symbol id="i-end" viewBox="0 0 24 24"><path d="M3.5 5.5v13L11 12zM11.5 5.5v13L19 12z" fill="currentColor"/><path d="M20 5v14"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.1.9-1.1 1.8v.6"/><circle cx="12" cy="17.2" r="1" fill="currentColor" stroke="none"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 21h18M6.5 17v-6M11.5 17V5M16.5 17V9"/></symbol></svg>
 <header class="top">
   <div class="brand"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAMAAABlApw1AAADAFBMVEUIFiwPNVgNKUlIV2wQRGQLIjsAAABod4wQPWAFDhxVZHnS2uO5xdOuush1hJcFEB5aa4ERQVzb4urI0t3DzNgpOEzk6e81RlqMmKg6TGIi0u1ATmM0V22irLrw8vWXpLNgboQFDyA1ZHo4dowly+YquND1vCeCjZsvl68yhJowjKMjLkEuqsMoxNw0aoBVdYsEFy4JGjUKGjUhKz8vo7yCjqAJGDEQMVyqsrvruU4LJDBzeW/TpjIFDh0KGTIQMVsKHDgQMVttZ1Htw04GDh4LIEAMIUGIdEyQiE6viDUJGjdWh41RtLFWxLllbHlwjKF6lajFmi8GDh4MIUEWN1gSMVwRMV0QMVwSM2FNU1VtmYp4tZaOqXeXt3y0qFPlt2sGDh0GDh0AACkLID0OJEgcUm99dVVziHNou6eFhG2ot23PqkvQuUgFDR4AAE4AGRkMIDsFJEgLIEA6U1JDTU9aeHRWl5FLmKpMxsNmWkqKl2uEkJ6PuYTNqnPTupTTwUjz03j25asGDSAGDyAFGUIMIUJwqpNpxqmZdjaYk1Ods8GyljqvmEetno6vpGPdsDHUsmv1wjrvzGb12ooGDiAHDyAGDyAAAIAGEB8MID0MID0AMzMTM2AAQEAAVVVXTDxSYl1dgXlfoJlGvcR4XDV6YDd6kHR6y5uGakuersCcsb+kfTGmfkCyiEeomWquopq6tFqgxXjAlEffw3PXzabX0bjguITh4dcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkp9rKAAABAHRSTlP+/v7///4A///+//////////////////////////////////////////////////8S0Ij///9Li///DP//c3LQsW///9SM0P///y7/////////h3EOMk2wFf////////9WtAZvKv//////////MgMKLwlK////////////////////KK8Tqv//////////////////WJjYAtNY2QUoBAP/////////////////////////////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAsrT00QAAEWRJREFUeNrVXQdb28gWlSwJgZCFjW0kgYyIHexAQigvARJISO/Z9GTTN2XTt/d9W9/23l7vvff6997MSLIla0aakWUWrj+SYLBzzj3n3CvJCea64urm2Z07584tLfEZcOPRB2s5j3NvdLVv3zt7T516+mYsPC76y2fmlpookmBvYcJc+/beTEzgp2fmAl1sDz+jAv7a+2QSAg/P8Z0pdgKSJO2dYiRweme4e3wKHuKZVZDgDdSNKQYCP9mJSWFqCvDM/UfF3XiclsDZpQ7i55my4PWfg7cfzlIROH2OX4Zi7j+qHVvjCZxZCveLvUolXTdNSxAERVHAr5ZlmrpeAoWgUyoQ6D+q6SfjCJzFbiHGWl+CBIYg/Jws53KIw5DL4BsQELUGbv9d/KBmownMpYG/SUBRciMNAjoisB4S4Ojnkb//qGYiCKRk/0ysAhx1Dlr6Hw4CF2H/xNuXWoEMpQLBmj6EJ/C9c6n4hyYDHMNOkFrxAw3wBObSwk+pAF0OJByDGRyBnekNeWoFeJ4yBa01GyZwJiX/sykQzwCTYliHWgk8nJp/2BSIzwGBwVSQwOmlFPEzKRDHQMJ7iJueChBI9+CfSQGep9rFpCBzOAO1e/aVpgJED3FbfQTm0j1+pjoWYtSAJAGHS3Dbx/8xCkhMZzlSBq+AIwGXfgJg6QD7pKxphmH/wbZtw9A0WZ6EREy9xHh+IJE8NOMReBh3/ktR3S0f3q+gREWRtbphl7Nqoahms2WXA6AwpDOeZ5LmkDNKuZAAzP7p9iP3SmgSKPgJACuVmE/RCCFAEgACTyWfQN3o5nHwPoN/FggKAAKs5/oSWYOtiMDZthIc8FF3Qw2TqIDJfJ4skVYBPCTi/A5i8n/0zSRmQGe/XhQ8Lw56CBBIvsEQ1u7GR/NPMMUkBfQEVypIc2gaEvgxM/5Qv33IG78SM8B8xSsiA+Cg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" alt=""><span><em>G-code <b>Sim 3D</b></em><small>กัด · กลึง · เลเซอร์</small></span></div>
   <div class="seg" id="modeSeg" role="tablist" aria-label="โหมดเครื่อง">
@@ -336,6 +378,7 @@ svg.ic { width: 1.25em; height: 1.25em; vertical-align: -0.27em; fill: none; str
     <button id="btnSave" title="บันทึก G-code"><svg class="ic" aria-hidden="true"><use href="#i-save" xlink:href="#i-save"/></svg><span>บันทึก</span></button>
     <button id="btnExamples" title="ตัวอย่าง"><svg class="ic" aria-hidden="true"><use href="#i-examples" xlink:href="#i-examples"/></svg><span>ตัวอย่าง</span></button>
     <button id="btnGen" title="สร้าง G-code จากรูปร่าง / SVG"><svg class="ic" aria-hidden="true"><use href="#i-gen" xlink:href="#i-gen"/></svg><span>สร้างโค้ด</span></button>
+    <button id="btnHelp" title="คู่มือคำสั่ง G-code และวิธีใช้"><svg class="ic" aria-hidden="true"><use href="#i-help" xlink:href="#i-help"/></svg><span>คู่มือ</span></button>
     <button id="btnSettings" title="ตั้งค่า"><svg class="ic" aria-hidden="true"><use href="#i-settings" xlink:href="#i-settings"/></svg><span>ตั้งค่า</span></button>
     <button id="btnInstall" class="hidden" title="ติดตั้งเป็นแอป"><svg class="ic" aria-hidden="true"><use href="#i-install" xlink:href="#i-install"/></svg><span>ติดตั้ง</span></button>
   </nav>
@@ -347,6 +390,7 @@ svg.ic { width: 1.25em; height: 1.25em; vertical-align: -0.27em; fill: none; str
     <div class="tabs" id="sideTabs">
       <button data-tab="code" class="on">โค้ด</button>
       <button data-tab="stats">ข้อมูลงาน</button>
+      <button data-tab="cmds">คำสั่ง</button>
       <button data-tab="warn">ปัญหา <i id="warnCount">0</i></button>
     </div>
     <div class="tabpane on" data-pane="code">
@@ -361,6 +405,7 @@ svg.ic { width: 1.25em; height: 1.25em; vertical-align: -0.27em; fill: none; str
     </div>
     <div class="tabpane" data-pane="stats"><dl class="stats" id="stats"></dl></div>
     <div class="tabpane" data-pane="warn"><ul class="warns" id="warns"></ul></div>
+    <div class="tabpane" data-pane="cmds"><div class="cmds" id="cmds"></div></div>
   </section>
 
   <section class="viewer" id="viewer">
@@ -515,6 +560,20 @@ svg.ic { width: 1.25em; height: 1.25em; vertical-align: -0.27em; fill: none; str
     <h3><svg class="ic" aria-hidden="true"><use href="#i-cnc" xlink:href="#i-cnc"/></svg> CNC</h3><div class="exlist" id="exCnc"></div>
     <h3><svg class="ic" aria-hidden="true"><use href="#i-laser" xlink:href="#i-laser"/></svg> เลเซอร์</h3><div class="exlist" id="exLaser"></div>
     <h3><svg class="ic" aria-hidden="true"><use href="#i-lathe" xlink:href="#i-lathe"/></svg> กลึง</h3><div class="exlist" id="exLathe"></div>
+    <div class="dlg-btns"><button value="cancel" class="ghost">ปิด</button></div>
+  </form>
+</dialog>
+
+<!-- Command guide -->
+<dialog id="dlgHelp">
+  <form method="dialog" class="dlg" novalidate>
+    <h2>คู่มือคำสั่ง G-code และวิธีใช้</h2>
+    <div class="help-top">
+      <div class="seg" id="helpSeg"><button type="button" data-h="lathe">กลึง</button><button type="button" data-h="cnc">CNC</button><button type="button" data-h="laser">เลเซอร์</button><button type="button" data-h="app">วิธีใช้แอป</button></div>
+      <input type="search" id="helpSearch" placeholder="ค้นหา เช่น G71 หรือ เกลียว" aria-label="ค้นหาคำสั่ง">
+      <label class="help-used"><input type="checkbox" id="helpUsed"> เฉพาะคำสั่งในโปรแกรมนี้</label>
+    </div>
+    <div class="help-list" id="helpList"></div>
     <div class="dlg-btns"><button value="cancel" class="ghost">ปิด</button></div>
   </form>
 </dialog>
@@ -9188,6 +9247,216 @@ void main() {
 
 </script>
 <script>
+/* Command guide in Thai: every G/M code the simulator understands, per machine, with its meaning,
+ * how to write it and an example; tool names for the current-tool readout. Used by the
+ * "คู่มือคำสั่ง" dialog and the position readout. */
+(function (global) {
+  'use strict';
+
+  // [code, meaning, how to write it, example]
+  const LATHE = [
+    ['G00', 'เดินเร็ว (เดินเปล่า ไม่กลึง)', 'G00 X(Ø) Z', 'G00 X52 Z2'],
+    ['G01', 'กลึงเป็นเส้นตรง ปอก ปาดหน้า หรือเตเปอร์ ด้วยฟีด F', 'G01 X(Ø) Z F', 'G01 Z-20 F0.2'],
+    ['G02', 'กลึงโค้งตามเข็มนาฬิกา', 'G02 X Z R  (หรือ I K)', 'G02 X46 Z-53 R3'],
+    ['G03', 'กลึงโค้งทวนเข็มนาฬิกา', 'G03 X Z R  (หรือ I K)', 'G03 X30 Z-15 R5'],
+    ['G04', 'หน่วงเวลา (มีดหยุดอยู่กับที่)', 'G04 X(วินาที)  หรือ P(มิลลิวินาที)', 'G04 X0.5'],
+    ['G20', 'ใช้หน่วยนิ้ว', 'G20', 'G20'],
+    ['G21', 'ใช้หน่วยมิลลิเมตร (ควรใส่ต้นโปรแกรม)', 'G21', 'G21 G99'],
+    ['G28', 'กลับไปจุดอ้างอิงของเครื่อง', 'G28 U0 W0', 'G28 U0 W0'],
+    ['G32', 'ตัดเกลียวทีละเส้น ต้องเขียนเดินเข้า-ออกเอง', 'G32 Z F(พิตช์)', 'G32 Z-20 F1.5'],
+    ['G33', 'ตัดเกลียวทีละเส้น (แบบ LinuxCNC)', 'G33 Z K(พิตช์)', 'G33 Z-20 K1.5'],
+    ['G40', 'ยกเลิกชดเชยรัศมีปลายมีด', 'G40', 'G21 G40 G99'],
+    ['G41', 'ชดเชยรัศมีปลายมีด ด้านซ้าย', 'G41', 'G41 G01 X20 F0.1'],
+    ['G42', 'ชดเชยรัศมีปลายมีด ด้านขวา (กลึงนอกทั่วไป)', 'G42', 'G42 G01 X20 F0.1'],
+    ['G50', 'จำกัดความเร็วรอบสูงสุด ใช้คู่กับ G96', 'G50 S(รอบสูงสุด)', 'G50 S2500'],
+    ['G70', 'กลึงละเอียดตามรูปร่างช่วงบรรทัด P–Q (หลัง G71/G72/G73)', 'G70 P(บรรทัดเริ่ม) Q(บรรทัดจบ)', 'G70 P10 Q20'],
+    ['G71', 'กลึงหยาบตามแนวแกน Z อัตโนมัติ เขียน 2 บรรทัด แล้วตามด้วยรูปร่าง N(P)…N(Q)', 'G71 U(กินลึก) R(ถอย)\nG71 P Q U(เผื่อ X) W(เผื่อ Z) F', 'G71 U1.5 R0.5\nG71 P10 Q20 U0.4 W0.1 F0.25'],
+    ['G72', 'กลึงหยาบแบบปาดหน้า ตามแนวแกน X', 'G72 W(กินลึก) R\nG72 P Q U W F', 'G72 W1.0 R0.5\nG72 P30 Q40 U0.3 W0.1 F0.2'],
+    ['G73', 'กลึงหยาบตามรูปร่าง (งานหล่อ/ตีขึ้นรูป)', 'G73 U W R(จำนวนรอบ)\nG73 P Q U W F', 'G73 U3 W0 R3\nG73 P10 Q20 U0.4 W0.1 F0.2'],
+    ['G74', 'เจาะรูหน้า/เซาะร่องหน้า แบบถอยเศษ', 'G74 R(ถอย)\nG74 Z Q(ระยะเจาะครั้งละ µm) F', 'G74 R1\nG74 Z-45 Q8000 F0.12'],
+    ['G75', 'กลึงร่องแนว X แบบถอยเศษ', 'G75 R\nG75 X Z P(ระยะกินครั้งละ µm) F', 'G75 R0.3\nG75 X16.5 P1000 F0.05'],
+    ['G76', 'ตัดเกลียวหลายรอบอัตโนมัติ', 'G76 P(รอบเก็บ/ลบมุม/มุมเกลียว) Q(ลึกต่ำสุด) R\nG76 X(Øโคน) Z P(ลึกเกลียว µm) Q(รอบแรก µm) F(พิตช์)', 'G76 P020060 Q50 R0.03\nG76 X18.16 Z-21 P920 Q350 F1.5'],
+    ['G90', 'กลึงปอกตรง/เตเปอร์ทีละรอบ (วัฏจักร)', 'G90 X Z F  (R = เตเปอร์)', 'G90 X27 Z-40 F0.25\nX24\nX21'],
+    ['G92', 'ตัดเกลียวทีละรอบ (วัฏจักร)', 'G92 X Z F(พิตช์)', 'G92 X19.4 Z-21 F1.5\nX19.0\nX18.7'],
+    ['G94', 'ปาดหน้าทีละรอบ (วัฏจักร)', 'G94 X Z F', 'G94 X-1.6 Z0.5 F0.15\nZ0'],
+    ['G96', 'ความเร็วตัดผิวคงที่ รอบจะเพิ่มเมื่อ Ø เล็กลง', 'G96 S(เมตร/นาที)', 'G96 S180 M03'],
+    ['G97', 'ความเร็วรอบคงที่ (ใช้กับเจาะ/เกลียว)', 'G97 S(รอบ/นาที)', 'G97 S700 M03'],
+    ['G98', 'ฟีดเป็น มม./นาที', 'G98', 'G98'],
+    ['G99', 'ฟีดเป็น มม./รอบ (ค่าปกติของงานกลึง)', 'G99', 'G21 G99'],
+    ['M00', 'หยุดโปรแกรมชั่วคราว', 'M00', 'M00'],
+    ['M01', 'หยุดชั่วคราวแบบเลือกได้', 'M01', 'M01'],
+    ['M03', 'สปินเดิลหมุนตามเข็ม (งานกลึงทั่วไป)', 'M03', 'G96 S180 M03'],
+    ['M04', 'สปินเดิลหมุนทวนเข็ม', 'M04', 'G97 S500 M04'],
+    ['M05', 'หยุดสปินเดิล', 'M05', 'M05'],
+    ['M08', 'เปิดน้ำหล่อเย็น', 'M08', 'G00 X54 Z2 M08'],
+    ['M09', 'ปิดน้ำหล่อเย็น', 'M09', 'G00 X100 Z100 M09'],
+    ['M30', 'จบโปรแกรม', 'M30', 'M30'],
+    ['T', 'เลือกมีด: 2 หลักแรก = เลขมีด, 2 หลักหลัง = ชุดชดเชย ใส่ชื่อมีดในวงเล็บได้ แอปจะแสดงชื่อนี้ตอนทำงาน', 'T(มีด)(ชดเชย) (ชื่อมีด)', 'T0101 (มีดกลึงหยาบ R0.8)'],
+    ['X / Z', 'X = เส้นผ่านศูนย์กลาง (Ø), Z = ระยะตามแกนงาน ปลายชิ้นงานคือ Z0 เข้าหาหัวจับเป็นลบ', 'X Z', 'G01 X30 Z-17'],
+    ['U / W', 'ระยะแบบสัมพัทธ์ของ X / Z (U เป็นค่า Ø)', 'U W', 'G01 U-2 W-5'],
+    ['F', 'ฟีด: มม./รอบ (G99) หรือ มม./นาที (G98)', 'F', 'F0.25'],
+    ['S', 'ความเร็ว: เมตร/นาที (G96) หรือ รอบ/นาที (G97)', 'S', 'S180']
+  ];
+  const MILL = [
+    ['G00', 'เดินเร็ว (เดินเปล่า) ไปยังตำแหน่ง', 'G0 X Y Z', 'G0 Z5'],
+    ['G01', 'กัดเป็นเส้นตรงด้วยฟีด F', 'G1 X Y Z F', 'G1 Z-3 F300'],
+    ['G02', 'กัดโค้งตามเข็มนาฬิกา', 'G2 X Y I J  (หรือ R)', 'G2 X67 Y30 I-7 J0'],
+    ['G03', 'กัดโค้งทวนเข็มนาฬิกา', 'G3 X Y I J  (หรือ R)', 'G3 X25 Y55 R10'],
+    ['G04', 'หน่วงเวลา', 'G4 P(วินาที)', 'G4 P0.5'],
+    ['G17', 'ระนาบโค้ง XY (ค่าปกติ)', 'G17', 'G17'],
+    ['G18', 'ระนาบโค้ง XZ', 'G18', 'G18'],
+    ['G19', 'ระนาบโค้ง YZ', 'G19', 'G19'],
+    ['G20', 'ใช้หน่วยนิ้ว', 'G20', 'G20'],
+    ['G21', 'ใช้หน่วยมิลลิเมตร', 'G21', 'G21 G90 G17'],
+    ['G28', 'กลับจุดอ้างอิงของเครื่อง', 'G28', 'G28'],
+    ['G40', 'ยกเลิกชดเชยรัศมีดอก', 'G40', 'G40'],
+    ['G43', 'ชดเชยความยาวทูล', 'G43 H', 'G43 H1'],
+    ['G49', 'ยกเลิกชดเชยความยาวทูล', 'G49', 'G49'],
+    ['G53', 'เดินตามพิกัดเครื่อง (บรรทัดนั้นบรรทัดเดียว)', 'G53 G0 Z', 'G53 G0 Z0'],
+    ['G54–G59', 'เลือกชุดพิกัดชิ้นงาน 1–6', 'G54', 'G54'],
+    ['G73', 'วัฏจักรเจาะถอยเศษแบบเร็ว', 'G73 X Y Z R Q F', 'G73 X10 Y10 Z-12 R2 Q3 F150'],
+    ['G80', 'ยกเลิกวัฏจักรเจาะ', 'G80', 'G80'],
+    ['G81', 'วัฏจักรเจาะรูธรรมดา', 'G81 X Y Z(ก้นรู) R(ระนาบถอย) F', 'G81 X10 Y10 Z-8 R2 F150'],
+    ['G82', 'เจาะรูแบบหน่วงที่ก้นรู', 'G82 X Y Z R P(หน่วง) F', 'G82 X20 Y10 Z-5 R2 P0.3 F150'],
+    ['G83', 'เจาะรูแบบถอยเศษ (Peck)', 'G83 X Y Z R Q(ระยะเจาะครั้งละ) F', 'G83 X30 Y10 Z-20 R2 Q4 F120'],
+    ['G85', 'คว้านรู (ป้อนเข้า-ป้อนออก)', 'G85 X Y Z R F', 'G85 X10 Y20 Z-10 R2 F100'],
+    ['G90', 'พิกัดสัมบูรณ์ (วัดจากศูนย์ชิ้นงาน)', 'G90', 'G21 G90'],
+    ['G91', 'พิกัดสัมพัทธ์ (วัดจากตำแหน่งปัจจุบัน)', 'G91', 'G91 G1 X5 F300'],
+    ['G92', 'ตั้งค่าพิกัดปัจจุบันใหม่', 'G92 X Y Z', 'G92 X0 Y0 Z0'],
+    ['G94', 'ฟีดเป็นหน่วยต่อนาที (ค่าปกติ)', 'G94', 'G94'],
+    ['G98 / G99', 'วัฏจักรเจาะ: ถอยกลับระนาบเริ่ม / ระนาบ R', 'G98', 'G98 G81 X10 Y10 Z-8 R2 F150'],
+    ['M03', 'สปินเดิลหมุนตามเข็ม ความเร็ว S', 'M3 S', 'S10000 M3'],
+    ['M04', 'สปินเดิลหมุนทวนเข็ม', 'M4 S', 'M4 S8000'],
+    ['M05', 'หยุดสปินเดิล', 'M5', 'M5'],
+    ['M06', 'เปลี่ยนทูล', 'T M6', 'T2 M6'],
+    ['M08', 'เปิดน้ำหล่อเย็น', 'M8', 'M8'],
+    ['M09', 'ปิดน้ำหล่อเย็น', 'M9', 'M9'],
+    ['M30', 'จบโปรแกรม', 'M30', 'M30'],
+    ['F / S / T', 'F = ฟีด (มม./นาที), S = รอบสปินเดิล, T = เลขทูล', 'F S T', 'G1 X10 F600']
+  ];
+  const LASER = [
+    ['G00', 'เดินเร็ว เลเซอร์ไม่ยิง', 'G0 X Y', 'G0 X10 Y10'],
+    ['G01', 'เดินตัด/แกะเป็นเส้นตรง เลเซอร์ยิงตามกำลัง S', 'G1 X Y F S', 'G1 X40 Y10 F600 S800'],
+    ['G02 / G03', 'เดินโค้งตาม/ทวนเข็ม', 'G2 X Y I J', 'G2 X20 Y0 I10 J0'],
+    ['G04', 'หน่วงเวลา', 'G4 P(วินาที)', 'G4 P0.2'],
+    ['G21', 'ใช้หน่วยมิลลิเมตร', 'G21', 'G21 G90'],
+    ['G90 / G91', 'พิกัดสัมบูรณ์ / สัมพัทธ์', 'G90', 'G90'],
+    ['M03', 'เปิดเลเซอร์แบบกำลังคงที่ (เหมาะกับงานตัด)', 'M3 S(กำลัง)', 'M3 S1000'],
+    ['M04', 'เปิดเลเซอร์แบบปรับกำลังตามความเร็ว (เหมาะกับงานแกะ)', 'M4 S(กำลัง)', 'M4 S600'],
+    ['M05', 'ปิดเลเซอร์', 'M5', 'M5'],
+    ['M08 / M09', 'เปิด / ปิดลมเป่า (Air assist)', 'M8', 'M8'],
+    ['S', 'กำลังเลเซอร์ 0 ถึงค่าสูงสุด (ปกติ 1000 = 100%)', 'S', 'S900'],
+    ['F', 'ความเร็วเดิน มม./นาที (ช้า = ไหม้ลึก)', 'F', 'F400']
+  ];
+  const BY_MODE = { lathe: LATHE, cnc: MILL, laser: LASER };
+
+  // how to use the app
+  const APP_HOWTO = [
+    ['เลือกเครื่อง', 'แตะ CNC / เลเซอร์ / กลึง ด้านบน แต่ละโหมดใช้รูปแบบ G-code ของเครื่องนั้น'],
+    ['เปิดหรือเขียนโค้ด', 'กด "เปิด" เพื่อเลือกไฟล์ .nc .gcode .txt หรือ .svg, กด "ตัวอย่าง" เพื่อลองโปรแกรมสำเร็จรูป หรือพิมพ์ในแท็บโค้ดได้เลย'],
+    ['สร้างโค้ดอัตโนมัติ', 'กด "สร้างโค้ด" เลือกรูปร่าง (หรือ SVG / เพลาขั้นบันได) ใส่ขนาด แล้วแอปเขียน G-code ให้'],
+    ['เล่นจำลอง', 'กดปุ่มเล่นด้านล่าง ปรับความเร็ว 1×–1000× ลากแถบเวลาเพื่อข้ามไปจุดที่ต้องการ ปุ่ม ◀ ▶| เดินทีละบรรทัด'],
+    ['ดูชิ้นงาน', 'ลากเพื่อหมุน สองนิ้วเลื่อน บีบเพื่อซูม ปุ่ม ISO/บน/หน้า/ขวา เปลี่ยนมุมมอง ปุ่ม 2D / 3D / 2D+3D'],
+    ['ผ่าชิ้นงาน', 'กด "ผ่าชิ้นงาน" แล้วเลื่อนแถบ X / Y / Z เพื่อดูภาพตัดด้านใน'],
+    ['วัสดุและสี', 'กด "สี/วัสดุ" เลือกวัสดุ (เหล็ก อะลูมิเนียม ไม้ ฯลฯ) หรือสีเอง'],
+    ['ตรวจโปรแกรม', 'แท็บ "ปัญหา" บอกบรรทัดที่ผิดหรือคำสั่งที่ไม่รองรับ แท็บ "ข้อมูลงาน" บอกเวลาและระยะ'],
+    ['ดูมีดที่ใช้', 'ระหว่างทำงาน กรอบตำแหน่งบนภาพจะบอกมีดที่กำลังใช้ เช่น "T01 มีดกลึงหยาบ" และขึ้นข้อความเมื่อเปลี่ยนมีด ตั้งชนิดมีดได้ที่ ตั้งค่า → ตารางมีด'],
+    ['บันทึก', 'กด "บันทึก" เพื่อเก็บไฟล์ G-code หรือปุ่มกล้องเพื่อบันทึกภาพ']
+  ];
+
+  // lathe tool types from the tool table (settings)
+  const TOOL_TYPES = { turn: 'มีดกลึงนอก', groove: 'มีดกลึงร่อง', part: 'มีดตัดขาด', thread: 'มีดกลึงเกลียว', drill: 'ดอกสว่าน', bore: 'มีดคว้านรู' };
+
+  function stripC(line) {
+    return global.GCode && GCode.stripComments ? GCode.stripComments(line) : { code: line.replace(/\(.*?\)|;.*$/g, ''), comment: '' };
+  }
+  function key2(letter, num) { // G1 / G01 -> G01
+    const n = parseFloat(num), i = Math.trunc(n), f = n - i;
+    return letter.toUpperCase() + (i < 10 ? '0' + i : String(i)) + (f ? String(f).slice(1) : '');
+  }
+  // codes used in a program text: { 'G71': count, ... }
+  function usedCodes(text) {
+    const used = {};
+    String(text || '').split(/\r?\n/).forEach((line) => {
+      const re = /([GgMm])\s*(\d+(?:\.\d+)?)/g;
+      const code = stripC(line).code;
+      let m;
+      while ((m = re.exec(code))) { const k = key2(m[1], m[2]); used[k] = (used[k] || 0) + 1; }
+    });
+    return used;
+  }
+  // does a guide entry (e.g. 'G54–G59', 'G02 / G03', 'G71') cover code k?
+  function covers(entry, k) {
+    const parts = entry.split(/\s*\/\s*/);
+    for (const p of parts) {
+      const r = /^([GM])(\d+)–[GM](\d+)$/.exec(p);
+      if (r) { const n = parseFloat(k.slice(1)); if (k[0] === r[1] && n >= +r[2] && n <= +r[3]) return true; }
+      else if (p === k) return true;
+    }
+    return false;
+  }
+  function toolNo(v, lathe) { const n = Math.round(parseFloat(v)); return lathe && n >= 100 ? Math.floor(n / 100) : n; }
+  // name of each tool: the comment on its T line, else its type from the tool table
+  function toolNames(text, mode, toolTable) {
+    const lathe = mode === 'lathe', tools = {};
+    String(text || '').split(/\r?\n/).forEach((line, i) => {
+      const { code, comment } = stripC(line);
+      const m = /[Tt]\s*(\d+)/.exec(code);
+      if (!m) return;
+      const t = toolNo(m[1], lathe);
+      if (!tools[t]) tools[t] = { t, line: i + 1, comment: comment || '' };
+      else if (!tools[t].comment && comment) tools[t].comment = comment;
+    });
+    if (toolTable) for (const k in toolTable) if (!tools[k]) tools[k] = { t: +k, line: 0, comment: '' };
+    for (const k in tools) {
+      const tt = toolTable && toolTable[k];
+      let type = '';
+      if (tt) {
+        type = TOOL_TYPES[tt.type] || tt.type;
+        if (tt.size && tt.type === 'drill') type += ' Ø' + tt.size;
+        else if (tt.size && (tt.type === 'groove' || tt.type === 'part')) type += ' กว้าง ' + tt.size;
+      }
+      tools[k].type = type;
+      tools[k].name = tools[k].comment || type || 'ทูล ' + k;
+    }
+    return tools;
+  }
+
+  const WORDS = {
+    F: 'ความเร็วฟีด', S: 'ความเร็วสปินเดิล / กำลังเลเซอร์', T: 'เลือกมีด/ทูล', N: 'เลขลำดับบรรทัด', O: 'หมายเลขโปรแกรม'
+  };
+  function describe(k, mode) {
+    for (const r of BY_MODE[mode] || MILL) if (covers(r[0], k)) return r[1];
+    return null;
+  }
+  // G/M codes on one line, with their meanings
+  function lineCodes(line, mode) {
+    const out = [], re = /([GgMm])\s*(\d+(?:\.\d+)?)/g, code = stripC(line).code;
+    let m;
+    while ((m = re.exec(code))) {
+      const k = key2(m[1], m[2]), d = describe(k, mode);
+      out.push({ code: k, label: k, desc: d || 'ไม่มีคำอธิบาย (โปรแกรมจำลองอาจไม่รองรับ)', known: !!d });
+    }
+    return out;
+  }
+  // every G/M code in a program: meaning, how often, first line
+  function summarize(text, mode) {
+    const seen = new Map();
+    String(text || '').split(/\r?\n/).forEach((line, i) => {
+      for (const c of lineCodes(line, mode)) {
+        const e = seen.get(c.code);
+        if (e) e.count++; else seen.set(c.code, Object.assign(c, { count: 1, line: i + 1 }));
+      }
+    });
+    const order = (c) => (c[0] === 'G' ? 0 : 1000) + parseFloat(c.slice(1));
+    return [...seen.values()].sort((a, b) => order(a.code) - order(b.code));
+  }
+
+  global.GCodeHelp = { BY_MODE, APP_HOWTO, TOOL_TYPES, WORDS, usedCodes, covers, toolNames, lineCodes, summarize };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 /* App controller: editor, parsing, playback, settings, files, generator. */
 (function () {
   'use strict';
@@ -9352,6 +9621,7 @@ void main() {
   const ta = $('#code'), gutter = $('#gutterInner'), hl = $('#hlLine');
   const LH = 20;
   let lineCount = 1, errLines = new Set(), curLine = -1;
+  let lastTool = null; // lathe tool shown last (for the tool-change notice)
 
   function renderGutter() {
     const top = ta.scrollTop, h = ta.clientHeight;
@@ -9418,6 +9688,7 @@ void main() {
     if (app.section) clampSection();
     errLines = new Set(r.warnings.map((w) => w.line));
     renderWarnings();
+    renderCmds();
     rebuildSim();
     view2d.setResult(r, fit);
     view3d.setResult(r);
@@ -9528,6 +9799,58 @@ void main() {
     $('#warns').innerHTML = w.length ? w.slice(0, 500).map((x) => '<li data-line="' + x.line + '"><b>บรรทัด ' + x.line + '</b>' + escapeHtml(x.msg) + '</li>').join('')
       : '<li class="none">✔ ไม่พบปัญหา</li>';
   }
+  // ---------- command summary ("คำสั่ง" tab) and current tool ----------
+  app.toolInfo = {};
+  function toolLabel(t) {
+    if (t === undefined || t === null) return '-';
+    const i = app.toolInfo[t];
+    const no = 'T' + String(t).padStart(2, '0');
+    return i ? no + ' · ' + i.name + (i.comment && i.type && i.comment.indexOf(i.type) < 0 ? ' (' + i.type + ')' : '') : no;
+  }
+  app.toolLabel = toolLabel;
+  function renderCmds() {
+    const s = app.settings, mode = s.mode;
+    app.toolInfo = GCodeHelp.toolNames(ta.value, mode, mode === 'lathe' ? LatheGCode.parseToolTable(s.latheTools) : null);
+    if (mode === 'cnc') for (const k in app.toolInfo) { const i = app.toolInfo[k]; if (!i.comment) i.name = 'ดอกเอ็นมิล Ø' + s.toolDia; }
+    const list = GCodeHelp.summarize(ta.value, mode);
+    const tools = Object.values(app.toolInfo).filter((t) => t.line > 0).sort((a, b) => a.line - b.line); // only tools the program calls
+    let h = '<div class="cmd-now" id="cmdNow"></div>';
+    if (tools.length) {
+      h += '<div><h4>' + (mode === 'lathe' ? 'มีดที่ใช้ในโปรแกรม' : 'ทูลที่ใช้ในโปรแกรม') + ' (' + tools.length + ')</h4><div class="cmd-tools" id="cmdTools">' +
+        tools.map((t) => '<div data-line="' + t.line + '" data-tool="' + t.t + '"><b>T' + String(t.t).padStart(2, '0') + '</b><span>' + escapeHtml(t.name) +
+          (t.comment && t.type ? '<br><small>' + escapeHtml(t.type) + '</small>' : '') + '</span><small>บรรทัด ' + t.line + '</small></div>').join('') + '</div></div>';
+    }
+    h += '<div><h4>คำสั่งในโปรแกรม (' + list.length + ' คำสั่ง) · แตะเพื่อไปบรรทัดแรกที่ใช้</h4><div class="cmd-list">' +
+      list.map((c) => '<div class="row" data-line="' + c.line + '"><b>' + c.label + '</b><span' + (c.known ? '' : ' class="unk"') + '>' + escapeHtml(c.desc) + '</span><small>×' + c.count + ' · บ.' + c.line + '</small></div>').join('') +
+      '</div></div>';
+    h += '<div><h4>ตัวอักษรอื่น</h4><div class="cmd-list">' + Object.keys(GCodeHelp.WORDS).map((k) => '<b>' + k + '</b><span>' + GCodeHelp.WORDS[k] + '</span><small></small>').join('') + '</div></div>';
+    $('#cmds').innerHTML = h;
+    cmdNowLine = null;
+    updateCmdNow(curLine, null);
+  }
+  let cmdNowLine = null, cmdNowTool = null;
+  function updateCmdNow(ln, m) {
+    const box = $('#cmdNow');
+    if (!box) return;
+    const tool = m ? m.tool : null;
+    if (ln === cmdNowLine && tool === cmdNowTool) return;
+    cmdNowLine = ln; cmdNowTool = tool;
+    const text = ln > 0 ? (ta.value.split('\n')[ln - 1] || '') : '';
+    const codes = text ? GCodeHelp.lineCodes(text, app.settings.mode) : [];
+    const lathe = app.settings.mode === 'lathe';
+    box.innerHTML = '<h4>' + (ln > 0 ? 'บรรทัดที่กำลังทำงาน (บรรทัด ' + ln + ')' : 'ยังไม่เริ่มทำงาน') + '</h4>' +
+      (text ? '<code>' + escapeHtml(text.trim()) + '</code>' : '') +
+      (codes.length ? '<div class="cmd-list">' + codes.map((c) => '<b>' + c.label + '</b><span>' + escapeHtml(c.desc) + '</span><small></small>').join('') + '</div>'
+        : (text ? '<div class="cmd-list"><b>–</b><span>บรรทัดนี้ใช้คำสั่งเดิมต่อ (modal) หรือเป็นหมายเหตุ</span><small></small></div>' : '')) +
+      (lathe && m ? '<h4 style="margin-top:8px">มีดที่กำลังใช้</h4><div style="color:var(--accent);font-weight:600">' + escapeHtml(toolLabel(m.tool)) + '</div>' : '');
+    $$('#cmdTools div').forEach((d) => d.classList.toggle('cur', tool !== null && +d.dataset.tool === tool));
+  }
+  $('#cmds').addEventListener('click', (e) => {
+    const el = e.target.closest('[data-line]'); if (!el) return;
+    const n = +el.dataset.line;
+    selectTab('code'); if (isNarrow()) setPanel('code');
+    gotoLineInEditor(n); seekToLine(n);
+  });
   $('#warns').addEventListener('click', (e) => {
     const li = e.target.closest('li[data-line]'); if (!li) return;
     const n = +li.dataset.line;
@@ -10009,6 +10332,11 @@ void main() {
     const m = pos.i >= 0 ? r.moves[pos.i] : null;
     renderDRO(pos, m);
     const ln = m ? m.line : -1;
+    updateCmdNow(ln, m);
+    if (m && app.settings.mode === 'lathe') {
+      if (app.playing && lastTool !== null && m.tool !== lastTool) toast('เปลี่ยนมีด → ' + toolLabel(m.tool), 2600);
+      lastTool = m.tool;
+    }
     if (ln !== curLine) {
       curLine = ln;
       if (app.settings.follow && !noScroll && ln > 0 && (app.playing || force)) scrollToLine(ln);
@@ -10038,11 +10366,11 @@ void main() {
       }
       const f = m && !m.rapid && !m.dwell ? (m.perRev ? (+m.fRaw).toFixed(3) + ' /rev' : Math.round(m.fRaw) + ' /min') : '-';
       $('#dro').innerHTML = '<span class="st ' + st2 + '">' + lb + '</span>' +
+        '<span class="toolrow" title="มีดที่กำลังใช้">' + (m ? escapeHtml(toolLabel(m.tool)) : 'มีด: -') + '</span>' +
         '<b>X</b><span>' + d(pos.y * 2) + '</span>' +
         '<b>Z</b><span>' + d(pos.x) + '</span>' +
         '<b>F</b><span>' + f + '</span>' +
         '<b>S</b><span>' + (m ? Math.round(m.rpm) + ' rpm' + (m.css ? ' (G96 ' + m.vc + ')' : '') : '-') + '</span>' +
-        '<b>T</b><span>' + (m ? String(m.tool).padStart(2, '0') : '-') + '</span>' +
         '<b>บรรทัด</b><span>' + (m ? m.line : '-') + '</span>';
       return;
     }
@@ -10205,6 +10533,45 @@ void main() {
     }
   }
   $('#btnExamples').addEventListener('click', () => { fillExamples(); $('#dlgExamples').showModal(); });
+
+  // ---------- command guide (all commands with how to write them, plus how to use the app) ----------
+  let helpTab = null;
+  function renderHelp() {
+    const list = $('#helpList'), q = $('#helpSearch').value.trim().toLowerCase();
+    const onlyUsed = $('#helpUsed').checked;
+    $$('#helpSeg button').forEach((b) => b.classList.toggle('on', b.dataset.h === helpTab));
+    $('#helpUsed').parentElement.classList.toggle('hidden', helpTab === 'app');
+    if (helpTab === 'app') {
+      list.innerHTML = GCodeHelp.APP_HOWTO.filter((r) => !q || (r[0] + r[1]).toLowerCase().includes(q))
+        .map((r) => '<div class="help-item"><b>' + escapeHtml(r[0]) + '</b><p>' + escapeHtml(r[1]) + '</p></div>').join('') || '<p class="hint">ไม่พบ</p>';
+      return;
+    }
+    const used = helpTab === app.settings.mode ? GCodeHelp.usedCodes(ta.value) : {};
+    const count = (code) => { let n = 0; for (const k in used) if (GCodeHelp.covers(code, k)) n += used[k]; return n; };
+    const rows = GCodeHelp.BY_MODE[helpTab].filter((r) => (!q || r.join(' ').toLowerCase().includes(q)) && (!onlyUsed || count(r[0]) > 0));
+    let h = '';
+    if (helpTab === 'lathe' && app.settings.mode === 'lathe' && !q) {
+      const tl = Object.values(app.toolInfo || {}).filter((t) => t.line);
+      if (tl.length) h += '<div class="help-tools"><b>มีดในโปรแกรมนี้</b>' + tl.map((t) => '<span>' + escapeHtml(toolLabel(t.t)) + '</span>').join('') + '</div>';
+    }
+    h += rows.map((r) => {
+      const n = count(r[0]);
+      return '<div class="help-item' + (n ? ' used' : '') + '"><div class="help-head"><code>' + escapeHtml(r[0]) + '</code><span>' + escapeHtml(r[1]) + '</span>' +
+        (n ? '<em>ใช้ในโปรแกรมนี้ ' + n + ' ครั้ง</em>' : '') + '</div>' +
+        '<div class="help-use"><i>รูปแบบ</i><pre>' + escapeHtml(r[2]) + '</pre><i>ตัวอย่าง</i><pre>' + escapeHtml(r[3]) + '</pre></div></div>';
+    }).join('');
+    list.innerHTML = h || '<p class="hint">ไม่พบคำสั่ง</p>';
+  }
+  $('#btnHelp').addEventListener('click', () => {
+    helpTab = app.settings.mode;
+    $('#helpSearch').value = '';
+    renderHelp();
+    $('#dlgHelp').showModal();
+  });
+  $('#helpSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-h]'); if (b) { helpTab = b.dataset.h; renderHelp(); } });
+  $('#helpSearch').addEventListener('input', renderHelp);
+  $('#helpSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  $('#helpUsed').addEventListener('change', renderHelp);
 
   // ---------- settings dialog ----------
   const dlgS = $('#dlgSettings');
