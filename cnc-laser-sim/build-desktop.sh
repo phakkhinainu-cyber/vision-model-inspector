@@ -3,6 +3,7 @@
 #   release/G-code-Sim-3D-Setup.exe        installer (per user, Start menu + desktop shortcuts for
 #                                          "G-code Sim 3D" and "G-code Sim Studio", uninstaller)
 #   release/G-code-Sim-3D-Windows-portable.zip   unzip and run "G-code Sim 3D.exe" (no install)
+#   release/G-code-Sim-3D-Setup-Lite.exe   small installer (~2 MB) that opens the apps in Microsoft Edge
 # Packs web/ (classic) and web2/ (Studio) as they are; it does not change them.
 # Requires: Node.js 18+, Python 3 with Pillow, makensis (apt install nsis), zip.
 set -euo pipefail
@@ -36,3 +37,10 @@ makensis -V2 -DVERSION="$VERSION" -DSRCDIR="$PWD/$P" -DICON="$PWD/$B/icon-classi
 rm -f release/G-code-Sim-3D-Windows-portable.zip
 (cd "$B/pack" && mv "G-code Sim 3D-win32-x64" "G-code Sim 3D" && zip -9qry "$OLDPWD/release/G-code-Sim-3D-Windows-portable.zip" "G-code Sim 3D")
 ls -la release/G-code-Sim-3D-Setup.exe release/G-code-Sim-3D-Windows-portable.zip
+
+# small installer (about 2 MB): same web apps, opened in a Microsoft Edge app window
+L="$B/lite"; mkdir -p "$L"
+cp -r web web2 "$L/"; rm -f "$L/web/sw.js" "$L/web2/sw.js"
+cp "$B/icon-classic.ico" "$B/icon-studio.ico" "$L/"
+makensis -V2 -DVERSION="$VERSION" -DSRCDIR="$PWD/$L" -DICON="$PWD/$B/icon-classic.ico" -DOUTFILE="$PWD/release/G-code-Sim-3D-Setup-Lite.exe" $D/installer-lite.nsi
+ls -la release/G-code-Sim-3D-Setup-Lite.exe

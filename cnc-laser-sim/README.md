@@ -18,6 +18,7 @@
 | ไฟล์ | วิธีใช้ |
 |---|---|
 | `release/G-code-Sim-3D-Setup.exe` | ดับเบิลคลิกเพื่อติดตั้ง (ไม่ต้องใช้สิทธิ์ผู้ดูแล) ได้ไอคอนในเมนู Start และบนเดสก์ท็อป 2 ตัว: **G-code Sim 3D** (หน้าตาเดิม) และ **G-code Sim Studio** (หน้าตาใหม่) ถอนการติดตั้งได้จาก Settings → Apps |
+| `release/G-code-Sim-3D-Setup-Lite.exe` (0.6 MB) | ตัวติดตั้งขนาดเล็ก ไม่ฝังเบราว์เซอร์ เปิดโปรแกรมเป็นหน้าต่างแอปของ Microsoft Edge ที่มีใน Windows 10/11 อยู่แล้ว ได้ไอคอน 2 ตัวเหมือนกัน ดาวน์โหลด: https://github.com/phakkhinainu-cyber/vision-model-inspector/raw/claude/stoic-cerf-1vx0ua/cnc-laser-sim/release/G-code-Sim-3D-Setup-Lite.exe |
 | `release/G-code-Sim-3D-Windows-portable.zip` | แตกไฟล์แล้วเปิด `G-code Sim 3D.exe` ได้เลย (ไม่ต้องติดตั้ง) เปิดหน้าตา Studio ด้วยพารามิเตอร์ `--studio` |
 
 Windows 10/11 64 บิต ใช้งานออฟไลน์ทั้งหมด 3D ใช้การ์ดจอ ถ้าการ์ดจอใช้ไม่ได้จะสลับไปวาดด้วยซอฟต์แวร์ (ช้ากว่าแต่ใช้ได้)
