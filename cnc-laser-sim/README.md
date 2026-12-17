@@ -11,6 +11,19 @@
 | Windows / macOS / Linux / ChromeOS | `release/G-code-Sim-3D.html` | ดับเบิลคลิกเปิดด้วย Chrome, Edge, Firefox หรือ Safari ได้เลย (ไฟล์เดียวจบ) |
 | iPhone / iPad (ไม่ต้องล็อกอิน) | **https://phakkhinainu-cyber.github.io/vision-model-inspector/cnc-laser-sim/web/** | เปิดใน Safari → แชร์ → "เพิ่มไปยังหน้าจอโฮม" ครั้งแรกต้องออนไลน์ หลังจากนั้นใช้ออฟไลน์ได้ จำค่าตั้งและโค้ดล่าสุดได้ (ต้องเปิด GitHub Pages ของ repo ก่อน – ดูหัวข้อด้านล่าง) · iOS เปิดไฟล์ `.html` จากแอป Files แบบพรีวิวซึ่งไม่รัน JavaScript จึงต้องใช้ลิงก์เว็บ |
 
+## Windows: โปรแกรมติดตั้ง (.exe)
+
+`./build-desktop.sh` สร้าง (บน Linux ไม่ต้องใช้ Wine):
+
+| ไฟล์ | วิธีใช้ |
+|---|---|
+| `release/G-code-Sim-3D-Setup.exe` | ดับเบิลคลิกเพื่อติดตั้ง (ไม่ต้องใช้สิทธิ์ผู้ดูแล) ได้ไอคอนในเมนู Start และบนเดสก์ท็อป 2 ตัว: **G-code Sim 3D** (หน้าตาเดิม) และ **G-code Sim Studio** (หน้าตาใหม่) ถอนการติดตั้งได้จาก Settings → Apps |
+| `release/G-code-Sim-3D-Windows-portable.zip` | แตกไฟล์แล้วเปิด `G-code Sim 3D.exe` ได้เลย (ไม่ต้องติดตั้ง) เปิดหน้าตา Studio ด้วยพารามิเตอร์ `--studio` |
+
+Windows 10/11 64 บิต ใช้งานออฟไลน์ทั้งหมด 3D ใช้การ์ดจอ ถ้าการ์ดจอใช้ไม่ได้จะสลับไปวาดด้วยซอฟต์แวร์ (ช้ากว่าแต่ใช้ได้)
+ไฟล์ .exe ใหญ่เกินขีดจำกัด 100 MB ของ GitHub จึงไม่ได้เก็บใน repo ให้ build เองด้วยสคริปต์นี้ (ต้องมี Node.js, Python+Pillow, `nsis`, `zip`)
+ซอร์ส: `desktop/main.js` (ตัวเปิดหน้าต่าง), `desktop/installer.nsi` (ตัวติดตั้ง)
+
 ## G-code Sim Studio (หน้าตาใหม่ 2.0 – แอปแยก ไม่ทับของเดิม)
 
 แอปตัวที่สองที่ใช้ตัวจำลองเดียวกันแต่หน้าตาใหม่ (แบบผสม "แผงควบคุมเครื่องจักร" + "สตูดิโอ"):

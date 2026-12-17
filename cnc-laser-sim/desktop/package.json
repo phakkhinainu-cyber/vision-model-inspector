@@ -1,0 +1,17 @@
+{
+  "name": "gcode-sim-desktop",
+  "productName": "G-code Sim 3D",
+  "version": "1.6.1",
+  "description": "G-code Sim 3D – จำลองงานกัด กลึง เลเซอร์ (Windows)",
+  "author": "G-code Sim",
+  "main": "main.js",
+  "private": true,
+  "license": "MIT",
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "resedit": "^3.1.1"
+  },
+  "config": {
+    "electronVersion": "45.8.0"
+  }
+}
